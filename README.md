@@ -17,7 +17,7 @@ The questions are written as real situations, and patient cards carry no hint ab
 
 - 🤏 **Hand-gesture control**: pinch to pick up a card, move your hand, release to drop (MediaPipe Hands via webcam).
 - 🖱️ **Mouse and touch fallback**: works without a camera.
-- 🧑‍⚕️ **6 patient cases** with animated cartoon scenes, 24 scenario-based questions in total.
+- 🧑‍⚕️ **6 patient cases** with animated cartoon scenes, 30 questions in total.
 - 🎬 **Demonstration animation** of the correct posture shown after a patient is completed.
 - ❤️ **Lives, timer and scoring** (see below).
 - 🏆 **Scoreboard** showing which patient case has the highest score, with a champion screen once all cases are completed.
@@ -79,11 +79,6 @@ No installation is needed.
 
 > Camera access requires a secure context. It works on `https://` sites and on `localhost`, but may not work when opening the file directly in some browsers. Mouse and touch always work.
 
-## Deploy to Vercel
-
-1. Push `index.html` to a GitHub repository.
-2. In [Vercel](https://vercel.com), choose **Add New → Project** and import the repository.
-3. Set **Framework Preset** to **Other**, leave the build settings empty and click **Deploy**.
 
 ## Good to know
 
