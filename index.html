@@ -1,0 +1,1595 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Medi-Solat AR - Pendidikan Islam Tingkatan 2</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root { --ink: #1e293b; }
+    * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      font-family: 'Fredoka', sans-serif;
+      user-select: none; -webkit-user-select: none;
+      overflow: hidden; color: var(--ink);
+      background: linear-gradient(135deg, #0ea5e9, #6366f1, #ec4899, #f59e0b);
+      background-size: 400% 400%;
+      animation: bgshift 18s ease infinite;
+    }
+    .hidden { display: none !important; }
+
+    /* ---------- Layers ---------- */
+    #webcam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); z-index: 0; }
+    #tint { position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background: linear-gradient(160deg, rgba(14,165,233,.35), rgba(168,85,247,.30), rgba(251,146,60,.25)); }
+    #deco { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+    #deco span { position: absolute; bottom: -10vh; opacity: .55; animation: rise linear infinite; }
+    #three-container { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+    #fx { position: fixed; inset: 0; z-index: 150; pointer-events: none; }
+    #hand-canvas { position: fixed; inset: 0; z-index: 200; pointer-events: none; }
+    #hud { position: fixed; top: 0; left: 0; right: 0; z-index: 40; padding: .75rem; display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; pointer-events: none; flex-wrap: wrap; }
+    #hud > * { pointer-events: auto; }
+
+    .page { position: fixed; inset: 0; z-index: 30; display: none; overflow: hidden; padding: .5rem; }
+    .page.active { display: flex; }
+    #page-patients, #page-review { overflow-y: auto; }
+    #page-landing > .card, #page-profile > .card, #page-result > .card, #page-final > .card {
+      padding: clamp(.65rem, 2vh, 1.5rem);
+    }
+    #page-landing .grid { margin-top: .75rem; margin-bottom: .75rem; }
+    #page-landing .grid > div { padding: .5rem; }
+    #page-profile #profile-scene { max-height: 23vh; }
+    #page-profile #profile-scene .scene-svg { height: min(23vh, 200px); object-fit: cover; }
+    #result-scene { max-height: 19vh; }
+    #result-scene .scene-svg { height: min(19vh, 160px); object-fit: cover; }
+    #page-result #result-icon { font-size: clamp(2.5rem, 7vh, 4rem); margin-bottom: 0; }
+    #page-result #result-faces { font-size: clamp(1.5rem, 4vh, 2.5rem); margin-bottom: .25rem; }
+    #page-result #result-title { font-size: clamp(1.6rem, 5vh, 2.5rem); margin-bottom: .25rem; }
+    #page-result #result-stars { font-size: clamp(2rem, 5vh, 3rem); margin-bottom: .25rem; }
+    #page-result #result-breakdown { padding: .5rem; margin-bottom: .5rem; }
+    #page-result #result-extra { margin-bottom: .5rem; }
+    #page-result .flex.flex-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+    #page-result .flex.flex-col > .btn-fun { width: 100%; padding: .4rem .6rem; font-size: .95rem !important; line-height: 1.1; }
+    #result-scene { max-height: 16vh; }
+    #result-scene .scene-svg { height: min(16vh, 120px); object-fit: cover; }
+    #game-wrap { gap: .5rem; padding-top: 4.5rem; padding-bottom: .25rem; }
+    #page-game #game-scene { width: clamp(7rem, 18vw, 13rem); }
+    #page-game .answer-card { min-height: clamp(76px, 13vh, 104px); padding: .5rem; }
+    #page-game #dropzone { min-height: clamp(84px, 14vh, 120px); padding: .5rem; }
+    @media (min-width: 800px) { #page-game #answers-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; } }
+    #final-crown { font-size: 2.8rem; }
+    #final-title { font-size: clamp(1.5rem, 4vh, 2rem) !important; line-height: 1.1; }
+    #final-champ { margin: .5rem 0 !important; }
+    #final-champ > div { padding: .75rem; }
+    #final-champ .crown, #final-champ .text-6xl { font-size: 2.5rem; }
+    #final-champ .rank-name { padding: .15rem .8rem !important; font-size: 1.2rem !important; }
+    #final-champ .text-2xl { margin-top: .35rem; font-size: 1.35rem; line-height: 1.2; }
+    #final-list { gap: .4rem !important; }
+    #final-list .rank-row { gap: .3rem; padding: .25rem .4rem; border-width: 2px; }
+    #final-list .rank-row .text-2xl { font-size: 1.25rem; line-height: 1; }
+    #final-list .rank-row .text-3xl { font-size: 1.6rem; line-height: 1; }
+    #final-list .rank-row .rank-name { padding: .1rem .45rem; font-size: .8rem; }
+    #final-list .rank-bar { height: 6px; margin-top: .2rem; }
+    #final-list .rank-row p { font-size: 9px; line-height: 1.1; }
+    #final-note { font-size: .65rem; line-height: 1.2; }
+    #page-final .btn-fun { padding: .35rem .65rem; font-size: .9rem !important; }
+    @media (min-width: 800px) { #final-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; } }
+    @media (max-height: 700px) {
+      #page-landing > .card, #page-profile > .card, #page-result > .card, #page-final > .card { padding: .55rem; }
+      #page-landing .mascot { font-size: 2.5rem; }
+      #page-landing .grid > div { padding: .3rem; }
+      #page-profile #profile-scene { max-height: 18vh; }
+      #page-profile #profile-scene .scene-svg { height: min(18vh, 130px); }
+      #result-scene { max-height: 14vh; }
+      #result-scene .scene-svg { height: min(14vh, 100px); }
+      #page-result > .card { padding: .4rem; border-width: 3px; }
+      #page-result #result-desc { font-size: .82rem; line-height: 1.2; margin-bottom: .25rem; }
+      #page-result #result-breakdown { font-size: .78rem; line-height: 1.2; padding: .4rem; margin-bottom: .35rem; }
+      #page-result #result-breakdown .text-lg { font-size: .95rem; }
+      #page-result .flex.flex-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+      #page-result .flex.flex-col > .btn-fun { width: 100%; padding: .3rem .4rem; font-size: .85rem !important; line-height: 1.1; }
+      #page-result #result-icon { font-size: 2.5rem; }
+      #page-result #result-faces { font-size: 1.5rem; }
+      #result-scene { max-height: 10vh; }
+      #result-scene .scene-svg { height: min(10vh, 70px); }
+      #page-final > .card { padding: .45rem; border-width: 3px; }
+      #final-crown { font-size: 2.5rem; }
+      #final-title { font-size: clamp(1.3rem, 4vh, 1.8rem) !important; line-height: 1.1; }
+      #final-champ { margin: .35rem 0 !important; }
+      #final-champ > div { padding: .5rem; border-width: 2px; }
+      #final-champ .crown, #final-champ .text-6xl { font-size: 2rem; }
+      #final-champ .rank-name { padding: .1rem .6rem !important; font-size: 1rem !important; }
+      #final-champ .text-2xl { margin-top: .25rem; font-size: 1rem; line-height: 1.2; }
+      #final-list { gap: .35rem !important; }
+      #final-list .rank-row { gap: .3rem; padding: .25rem .4rem; border-width: 2px; }
+      #final-list .rank-row .text-2xl { font-size: 1.2rem; line-height: 1; }
+      #final-list .rank-row .text-3xl { font-size: 1.5rem; line-height: 1; }
+      #final-list .rank-row .rank-name { padding: .1rem .45rem; font-size: .8rem; }
+      #final-list .rank-bar { height: 6px; margin-top: .2rem; }
+      #final-list .rank-row p { font-size: 9px; line-height: 1.1; }
+      #final-note { display: none; }
+      #page-final .btn-fun { padding: .3rem .6rem; font-size: .85rem !important; }
+      #game-wrap { gap: .35rem; padding-top: 4rem; }
+      #game-wrap > .card { padding: .6rem; }
+      #page-game #game-scene { width: clamp(6rem, 18vw, 10rem); }
+      #page-game .answer-card { min-height: 68px; padding: .35rem; gap: .25rem; }
+      #page-game .answer-card .letter { width: 1.7rem; height: 1.7rem; font-size: 1rem; }
+      #page-game .answer-card .atext { font-size: .82rem; }
+      #page-game #dropzone { min-height: 76px; padding: .35rem; }
+      #page-game #dz-idle > .mascot { font-size: 2rem; }
+      #page-game #question-text { font-size: 1.15rem; margin-top: .25rem; }
+      #page-game #btn-speak { padding: .25rem .65rem; font-size: .8rem; }
+    }
+    @media (max-width: 600px) {
+      #hud { padding: .35rem; gap: .3rem; }
+      #hud > .chip-panel { padding: .25rem .4rem; }
+      #game-stats { width: 100%; max-width: 100%; padding: .3rem .4rem; gap: .35rem; justify-content: space-between; flex-wrap: wrap; }
+      #game-stats > .h-6.w-px { display: none; }
+      #game-stats .chip { padding: .2rem .45rem; font-size: .75rem; }
+      #game-stats .text-2xl { font-size: 1.15rem; }
+      #game-stats .text-xl { font-size: 1rem; }
+      #game-stats #hearts-container { font-size: 1.15rem; }
+      #game-wrap { padding-top: 5.25rem; }
+      #answers-grid { row-gap: .5rem; }
+    }
+
+    /* ---------- Kid-friendly UI ---------- */
+    .card {
+      background: rgba(255,255,255,.93); border: 4px solid #fff; border-radius: 1.75rem;
+      box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    }
+    .chip-panel { background: rgba(255,255,255,.93); border: 3px solid #fff; border-radius: 1.25rem; box-shadow: 0 6px 18px rgba(0,0,0,.2); }
+    .pill { display: inline-block; padding: .2rem .9rem; border-radius: 999px; color: #fff; font-weight: 600; font-size: .85rem; background: #0ea5e9; }
+    .chip { display: inline-flex; align-items: center; gap: .35rem; padding: .35rem .9rem; border-radius: 999px; background: #e0f2fe; border: 2px solid #38bdf8; color: #0369a1; font-weight: 600; font-size: .85rem; cursor: pointer; transition: transform .1s; }
+    .chip:active { transform: scale(.95); }
+    .title {
+      font-weight: 700; font-size: clamp(2.2rem, 7vw, 4rem); line-height: 1.05;
+      background: linear-gradient(90deg, #f43f5e, #f59e0b, #10b981, #0ea5e9, #8b5cf6);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 3px 0 rgba(255,255,255,.95));
+    }
+    .title-sm { font-weight: 700; font-size: clamp(1.4rem, 4vw, 2.2rem); color: #0369a1; }
+    .btn-fun {
+      display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+      padding: .75rem 1.8rem; border-radius: 1.25rem; font-weight: 700; font-size: 1.3rem; color: #fff;
+      background: linear-gradient(180deg, #34d399, #10b981); border: 3px solid #fff;
+      box-shadow: 0 6px 0 #047857, 0 12px 20px rgba(0,0,0,.25);
+      transition: transform .1s, box-shadow .1s; cursor: pointer;
+    }
+    .btn-fun:hover, .btn-fun.hand-hover { transform: translateY(-2px); }
+    .btn-fun:active { transform: translateY(5px); box-shadow: 0 1px 0 #047857, 0 4px 8px rgba(0,0,0,.25); }
+    .btn-orange { background: linear-gradient(180deg, #fbbf24, #f59e0b); box-shadow: 0 6px 0 #b45309, 0 12px 20px rgba(0,0,0,.25); }
+    .btn-blue { background: linear-gradient(180deg, #38bdf8, #0ea5e9); box-shadow: 0 6px 0 #0369a1, 0 12px 20px rgba(0,0,0,.25); }
+    .btn-sm { padding: .4rem 1rem; font-size: .95rem; border-radius: 1rem; box-shadow: 0 4px 0 #047857, 0 8px 12px rgba(0,0,0,.2); }
+    .btn-sm.btn-blue { box-shadow: 0 4px 0 #0369a1, 0 8px 12px rgba(0,0,0,.2); }
+
+    .bubble { position: relative; background: #fff; border: 3px solid #38bdf8; border-radius: 1.25rem; padding: .6rem .9rem; font-weight: 600; color: #0c4a6e; text-align: left; }
+    .bubble::after { content: ''; position: absolute; left: -12px; bottom: 14px; border: 8px solid transparent; border-right-color: #38bdf8; border-left: 0; }
+    .mascot { display: inline-block; animation: bob 2.2s ease-in-out infinite; filter: drop-shadow(0 6px 4px rgba(0,0,0,.25)); }
+
+    .pop-in { animation: popin .45s backwards cubic-bezier(.2,1.4,.4,1); }
+    .hand-hover { box-shadow: 0 0 0 5px #fde047, 0 0 25px #fde047 !important; transform: translateY(-3px) scale(1.04); }
+
+    /* Patient cards */
+    .patient-card { padding: .9rem; text-align: center; cursor: pointer; transition: transform .15s; border-width: 5px; }
+    .patient-card:hover { transform: translateY(-6px) rotate(-1deg); }
+
+    /* Answer cards & dropzone */
+    .answer-card {
+      --c: #38bdf8; background: #fff; border: 4px solid var(--c); border-radius: 1.25rem; padding: .7rem;
+      display: flex; flex-direction: column; gap: .45rem; min-height: 104px; cursor: grab; touch-action: none;
+      box-shadow: 0 6px 0 rgba(0,0,0,.14), 0 10px 18px rgba(0,0,0,.18); transition: transform .15s, opacity .2s;
+      animation: popin .45s backwards cubic-bezier(.2,1.4,.4,1);
+    }
+    .answer-card:hover { transform: translateY(-4px); }
+    .answer-card .letter { width: 2.2rem; height: 2.2rem; border-radius: .8rem; color: #fff; font-weight: 700; font-size: 1.2rem; display: flex; align-items: center; justify-content: center; background: var(--c); flex-shrink: 0; }
+    .answer-card .atext { font-weight: 600; font-size: .95rem; line-height: 1.25; color: #1e293b; pointer-events: none; }
+    .answer-card.is-picked { opacity: .3; filter: grayscale(1); }
+    .answer-card.disabled { opacity: .4; filter: grayscale(1); pointer-events: none; border-color: #ef4444; }
+    .answer-card.correct { border-color: #10b981; background: #d1fae5; }
+    .answer-card.ghost {
+      position: fixed !important; margin: 0 !important; z-index: 180; pointer-events: none; animation: none;
+      transform: scale(1.08) rotate(-3deg); box-shadow: 0 22px 40px rgba(0,0,0,.45); opacity: .98; cursor: grabbing;
+    }
+    #dropzone {
+      border: 4px dashed #f59e0b; background: rgba(255,251,235,.94); border-radius: 1.75rem; min-height: 120px;
+      display: flex; align-items: center; justify-content: center; text-align: center; padding: .8rem 1rem;
+      transition: transform .15s, background .15s, border-color .15s; animation: dzpulse 1.8s ease-in-out infinite;
+    }
+    #dropzone.dz-hot { border-color: #10b981; background: #d1fae5; transform: scale(1.04); animation: none; }
+    #dropzone.dz-ok { border: 4px solid #10b981; background: #ecfdf5; animation: none; }
+    #dropzone.dz-bad { border: 4px solid #ef4444; background: #fef2f2; animation: none; }
+    .shake { animation: shake .45s; }
+
+    /* Scene SVG animations */
+    .scene-svg { width: 100%; height: auto; display: block; border-radius: 1.25rem; }
+    .bowing { animation: idle 3.5s ease-in-out infinite; }
+    .demo .bowing { animation: bow 8s ease-in-out infinite; }
+    .demo .lid { animation: lid 8s ease-in-out infinite; }
+    .demo .handlift { animation: handlift 8s ease-in-out infinite; }
+    .cloud { animation: drift 9s ease-in-out infinite alternate; }
+    .cloud.c2 { animation-duration: 12s; animation-direction: alternate-reverse; }
+    /* Clues (Qiblat, labels) stay hidden during the quiz and only show in the "demo" review */
+    .qib, .dash { opacity: 0; transition: opacity .4s; }
+    .dash { stroke-dasharray: 7 7; }
+    .demo .qib, .demo .dash { opacity: 1; }
+    .demo .dash { animation: dashmove 1s linear infinite; }
+    .lbl-start, .lbl-a, .lbl-b { opacity: 0; }
+    .demo .lbl-start { animation: lblStart 8s linear infinite; }
+    .demo .lbl-a { animation: lblA 8s linear infinite; }
+    .demo .lbl-b { animation: lblB 8s linear infinite; }
+    @keyframes idle { 0%,100% { transform: rotate(0deg); } 50% { transform: rotate(2.5deg); } }
+    @keyframes handlift { 0%,2%,18%,100% { transform: translateY(0); } 6%,14% { transform: translateY(-20px); } }
+    .btn-sm.btn-orange { box-shadow: 0 4px 0 #b45309, 0 8px 12px rgba(0,0,0,.2); }
+    .rank-row { display: flex; align-items: center; gap: .6rem; padding: .5rem .75rem; border-radius: 1rem; background: #f8fafc; border: 3px solid #e2e8f0; }
+    .rank-row.top { background: #fef9c3; border-color: #facc15; }
+    .rank-row.pending { opacity: .55; }
+    .rank-bar { height: 10px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+    .rank-bar > div { height: 100%; border-radius: 999px; }
+    .crown { display: inline-block; animation: bob 1.6s ease-in-out infinite; }
+    /* Scoreboard: the patient name is the button that opens Ulang Kaji */
+    .rank-row.clickable { cursor: pointer; transition: transform .12s, box-shadow .12s; }
+    .rank-row.clickable:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(0,0,0,.15); }
+    .rank-name { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .85rem; border-radius: 999px; color: #fff; font-weight: 700; font-size: .95rem; border: 2px solid #fff; box-shadow: 0 3px 0 rgba(0,0,0,.25); cursor: pointer; font-family: inherit; }
+    .rank-name:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.25); }
+    .chip.chip-on { background: #6366f1; color: #fff; border-color: #4338ca; }
+    /* Ulang Kaji cards */
+    .rv-card { border: 3px solid #e0e7ff; border-radius: 1.25rem; background: #fff; padding: .8rem .9rem; text-align: left; }
+    .rv-card.ok { border-color: #6ee7b7; } .rv-card.bad { border-color: #fda4af; } .rv-card.none { border-color: #cbd5e1; }
+    .rv-head { display: flex; gap: .6rem; align-items: flex-start; }
+    .rv-num { flex-shrink: 0; width: 2rem; height: 2rem; border-radius: .7rem; background: #6366f1; color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .rv-q { font-weight: 700; color: #1e293b; line-height: 1.3; }
+    .rv-status { display: inline-block; margin-top: .3rem; padding: .1rem .65rem; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+    .rv-status.ok { background: #d1fae5; color: #047857; } .rv-status.mid { background: #fef3c7; color: #b45309; }
+    .rv-status.bad { background: #ffe4e6; color: #be123c; } .rv-status.none { background: #e2e8f0; color: #475569; }
+    .rv-cols { display: grid; grid-template-columns: 1fr; gap: .6rem; margin-top: .65rem; }
+    @media (min-width: 640px) { .rv-cols { grid-template-columns: 1fr 1fr; } }
+    .rv-box { border-radius: .9rem; padding: .55rem .7rem; font-size: .85rem; line-height: 1.35; }
+    .rv-box.student { background: #eef2ff; } .rv-box.right { background: #ecfdf5; }
+    .rv-box h4 { font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #64748b; margin-bottom: .25rem; }
+    .rv-try { font-weight: 600; margin-bottom: .25rem; }
+    .rv-try.ok { color: #047857; } .rv-try.bad { color: #be123c; }
+    .rv-muted { color: #64748b; font-style: italic; }
+
+
+    .timer-low { color: #ef4444 !important; animation: pulse 0.6s infinite alternate; }
+    .health-bar { height: 12px; border-radius: 999px; background: #e2e8f0; overflow: hidden; border: 2px solid #fff; }
+    .health-fill { height: 100%; width: 0; background: linear-gradient(90deg, #f43f5e, #fbbf24, #10b981); transition: width .6s cubic-bezier(.2,1.2,.4,1); }
+    .dot { width: 14px; height: 14px; border-radius: 50%; background: #cbd5e1; border: 2px solid #fff; transition: background .3s, transform .3s; }
+    .dot.done { background: #10b981; transform: scale(1.15); }
+    .dot.now { background: #f59e0b; animation: pulse .7s infinite alternate; }
+    .star-pop { display: inline-block; animation: starpop .6s backwards cubic-bezier(.2,1.6,.4,1); }
+
+    @keyframes bgshift { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+    @keyframes rise { from { transform: translateY(0) rotate(0deg); } to { transform: translateY(-125vh) rotate(360deg); } }
+    @keyframes bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+    @keyframes popin { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes dzpulse { 0%,100% { box-shadow: 0 0 0 0 rgba(245,158,11,.5); } 50% { box-shadow: 0 0 0 14px rgba(245,158,11,0); } }
+    @keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-12px); } 40% { transform: translateX(12px); } 60% { transform: translateX(-8px); } 80% { transform: translateX(8px); } }
+    @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.12); } }
+    @keyframes starpop { from { transform: scale(0) rotate(-90deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
+    @keyframes drift { from { transform: translateX(-8px); } to { transform: translateX(14px); } }
+    @keyframes dashmove { to { stroke-dashoffset: -14; } }
+    @keyframes bow {
+      0%,20% { transform: rotate(0deg); }
+      30%,45% { transform: rotate(var(--r)); }
+      55%,66% { transform: rotate(0deg); }
+      75%,92% { transform: rotate(var(--s)); }
+      100% { transform: rotate(0deg); }
+    }
+    @keyframes lid {
+      0%,22% { transform: scaleY(0); }
+      30%,46% { transform: scaleY(.5); }
+      54%,66% { transform: scaleY(0); }
+      74%,92% { transform: scaleY(1); }
+      100% { transform: scaleY(0); }
+    }
+    @keyframes lblStart { 0%,20% { opacity: 1; } 24%,100% { opacity: 0; } }
+    @keyframes lblA { 0%,24% { opacity: 0; } 28%,48% { opacity: 1; } 52%,100% { opacity: 0; } }
+    @keyframes lblB { 0%,70% { opacity: 0; } 74%,94% { opacity: 1; } 98%,100% { opacity: 0; } }
+  </style>
+</head>
+<body>
+
+  <video id="webcam" playsinline muted></video>
+  <div id="tint"></div>
+  <div id="deco"></div>
+  <div id="three-container"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="chip-panel flex items-center gap-2 px-3 py-2">
+      <div id="cam-status-dot" class="w-3.5 h-3.5 rounded-full bg-amber-500"></div>
+      <span id="cam-status-text" class="text-xs font-semibold text-slate-700">Memuatkan kamera...</span>
+      <button id="btn-enable-cam" class="hidden btn-fun btn-blue btn-sm ar-btn">📷 Aktifkan Kamera</button>
+    </div>
+
+    <div id="game-stats" class="hidden chip-panel flex items-center gap-4 px-4 py-2">
+      <button id="btn-home" class="ar-btn chip" title="Kembali ke menu">🏠 Menu</button>
+      <button id="btn-music" class="ar-btn chip" type="button" aria-label="Matikan muzik latar" aria-pressed="true" title="Matikan muzik latar">🎵</button>
+      <div class="flex items-center gap-1.5"><span class="text-xl">⏰</span><span id="timer-display" class="text-2xl font-bold text-amber-600 tabular-nums">06:00</span></div>
+      <div class="h-6 w-px bg-slate-300"></div>
+      <div id="hearts-container" class="flex items-center gap-1 text-2xl"></div>
+      <div class="h-6 w-px bg-slate-300"></div>
+      <div class="flex items-center gap-1.5"><span class="text-xl">🩺</span><span id="score-display" class="text-xl font-bold text-indigo-600 tabular-nums">0/0</span></div>
+    </div>
+  </div>
+
+  <!-- LANDING -->
+  <section id="page-landing" class="page active">
+    <div class="m-auto card pop-in max-w-2xl w-full p-6 md:p-8 text-center">
+      <div class="flex items-end justify-center gap-3 mb-2">
+        <div class="mascot text-7xl md:text-8xl">🧑‍⚕️</div>
+        <div class="bubble text-sm md:text-base">Hai kawan! Jom jadi <b>Doktor Solat</b> hari ini! 🩺</div>
+      </div>
+      <h1 class="title">MEDI-SOLAT AR</h1>
+      <p class="text-slate-600 text-sm md:text-base font-medium mt-1">KSSM Pendidikan Islam Tingkatan 2 • Unit 3: Solat Ketika Sakit</p>
+
+      <div class="grid grid-cols-3 gap-2 md:gap-3 my-5 text-center">
+        <div class="rounded-2xl p-3 bg-amber-100 border-2 border-amber-300">
+          <div class="text-4xl mascot">🤏</div><p class="font-bold text-amber-800 text-sm mt-1">1. Cubit</p><p class="text-[11px] text-slate-600">Rapatkan ibu jari &amp; telunjuk untuk pegang kad</p>
+        </div>
+        <div class="rounded-2xl p-3 bg-sky-100 border-2 border-sky-300">
+          <div class="text-4xl mascot" style="animation-delay:.3s">✋</div><p class="font-bold text-sky-800 text-sm mt-1">2. Seret</p><p class="text-[11px] text-slate-600">Gerakkan tangan ke petak kuning</p>
+        </div>
+        <div class="rounded-2xl p-3 bg-emerald-100 border-2 border-emerald-300">
+          <div class="text-4xl mascot" style="animation-delay:.6s">🎯</div><p class="font-bold text-emerald-800 text-sm mt-1">3. Lepas</p><p class="text-[11px] text-slate-600">Buka jari untuk hantar jawapan!</p>
+        </div>
+      </div>
+
+      <div id="cam-error-msg" class="hidden mb-4 p-3 bg-amber-100 border-2 border-amber-300 rounded-2xl text-amber-900 text-xs">
+        ⚠️ Kamera tidak tersedia. Tiada masalah — guna <b>tetikus</b> atau <b>sentuhan skrin</b> untuk bermain!
+      </div>
+
+      <button id="btn-start-game" class="btn-fun ar-btn">🚀 MULA BERMAIN</button>
+      <p class="text-xs text-slate-500 mt-3">Boleh guna tangan (kamera), tetikus atau sentuhan skrin 👆</p>
+      <p class="text-xs font-semibold text-indigo-600 mt-1">🏅 Skor = jawapan yang betul ✅ + nyawa yang tinggal ❤️ + kepantasan masa ⏱️.</p>
+    </div>
+  </section>
+
+  <!-- PATIENTS -->
+  <section id="page-patients" class="page">
+    <div class="m-auto w-full max-w-5xl pt-14 pb-6">
+      <div class="card text-center px-5 py-3 mb-4 mx-auto w-fit pop-in">
+        <h2 class="title-sm">🏥 PILIH PESAKIT UNTUK DIBANTU</h2>
+        <p class="text-slate-600 text-xs md:text-sm">Cubit kad pesakit, atau klik / sentuh kad pilihan anda</p>
+        <p id="overall-progress" class="text-sm font-bold text-indigo-600 mt-1"></p>
+        <button id="btn-board" class="btn-fun btn-orange btn-sm ar-btn mt-2">🏅 Papan Skor</button>
+      </div>
+      <div id="patients-grid" class="grid grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4"></div>
+    </div>
+  </section>
+
+  <!-- PROFILE -->
+  <section id="page-profile" class="page">
+    <div class="m-auto card pop-in max-w-xl w-full p-5 md:p-7 text-center">
+      <div id="profile-scene" class="mb-3 rounded-2xl overflow-hidden border-4 border-white shadow-lg"></div>
+      <div class="flex items-center justify-center gap-3 mb-1">
+        <span id="profile-avatar" class="text-5xl mascot">👦</span>
+        <h2 id="profile-name" class="text-4xl font-bold text-sky-600">Nama</h2>
+      </div>
+      <span id="profile-method-tag" class="pill mb-3">Kaedah</span>
+      <p id="profile-condition" class="text-slate-700 text-sm md:text-base leading-relaxed mb-3 bg-sky-50 p-4 rounded-2xl border-2 border-sky-200 text-left"></p>
+      <div class="flex items-end justify-center gap-2 mb-4">
+        <div class="mascot text-5xl">🧑‍⚕️</div>
+        <div id="profile-bubble" class="bubble text-sm"></div>
+      </div>
+      <div class="flex justify-center gap-3 flex-wrap">
+        <button id="btn-back-patients" class="btn-fun btn-orange ar-btn" style="font-size:1.05rem">⬅️ Kembali</button>
+        <button id="btn-start-activity" class="btn-fun ar-btn">▶️ MULA AKTIVITI</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- GAME -->
+  <section id="page-game" class="page">
+    <div id="game-wrap" class="m-auto w-full max-w-5xl flex flex-col gap-3 pt-16 pb-2">
+
+      <div class="card p-3 md:p-4 flex items-center gap-3 md:gap-5">
+        <div id="game-scene" class="w-32 sm:w-44 md:w-60 shrink-0 rounded-2xl overflow-hidden border-4 border-white shadow-md"></div>
+        <div class="flex-1 min-w-0 text-left">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span id="question-category" class="pill"></span>
+            <div id="progress-dots" class="flex gap-1.5"></div>
+          </div>
+          <h3 id="question-text" class="text-base md:text-2xl font-bold mt-2 leading-snug"></h3>
+          <button id="btn-speak" class="ar-btn chip mt-2">🔊 Dengar soalan</button>
+        </div>
+      </div>
+
+      <div class="flex items-stretch gap-3">
+        <div class="hidden sm:flex flex-col items-center justify-center w-20"><div class="mascot text-6xl">🧑‍⚕️</div></div>
+        <div id="dropzone" class="flex-1">
+          <div id="dz-idle">
+            <div class="text-4xl mascot">🎯</div>
+            <p class="font-bold text-amber-700 text-sm md:text-lg">LEPASKAN JAWAPAN DI SINI</p>
+            <p class="text-xs text-amber-600/80">Cubit kad jawapan, seret ke petak ini, kemudian lepas!</p>
+          </div>
+          <div id="dz-feedback" class="hidden">
+            <div id="dz-icon" class="text-5xl mb-1">🎉</div>
+            <p id="dz-title" class="font-bold text-xl md:text-2xl"></p>
+            <p id="dz-text" class="text-sm md:text-base text-slate-700 font-medium mt-1"></p>
+            <button id="btn-next" class="ar-btn btn-fun btn-sm mt-2 hidden">Seterusnya ➡️</button>
+          </div>
+        </div>
+        <div class="chip-panel px-3 py-2 w-28 md:w-36 flex flex-col items-center justify-center">
+          <div id="patient-face" class="text-5xl md:text-6xl transition-all">🤕</div>
+          <p id="patient-name" class="font-bold text-sm text-slate-700"></p>
+          <div class="health-bar w-full mt-1"><div id="health-fill" class="health-fill"></div></div>
+          <p class="text-[10px] text-slate-500 font-semibold mt-0.5">Kesihatan</p>
+        </div>
+      </div>
+
+      <div id="answers-grid" class="grid grid-cols-2 lg:grid-cols-4 gap-3 w-full"></div>
+    </div>
+  </section>
+
+  <!-- RESULT -->
+  <section id="page-result" class="page">
+    <div class="m-auto card pop-in max-w-md w-full p-7 text-center">
+      <div id="result-icon" class="text-7xl mb-1 mascot">🏆</div>
+      <div id="result-faces" class="text-4xl mb-2"></div>
+      <div id="result-scene" class="demo hidden rounded-2xl overflow-hidden border-4 border-white shadow-lg mb-3"></div>
+      <h2 id="result-title" class="text-4xl font-bold mb-1 text-emerald-500">TAHNIAH!</h2>
+      <div id="result-stars" class="text-5xl mb-2"></div>
+      <p id="result-desc" class="text-slate-700 text-sm md:text-base mb-2 leading-relaxed"></p>
+      <div id="result-breakdown" class="hidden rounded-2xl bg-indigo-50 border-2 border-indigo-200 p-3 mb-3 text-left text-sm font-semibold text-slate-700">
+        <div class="flex justify-between"><span>✅ Jawapan betul: <b id="rb-correct"></b></span><span id="rb-correct-pts" class="text-emerald-600 font-bold"></span></div>
+        <div class="flex justify-between"><span>❤️ Nyawa tinggal: <b id="rb-lives"></b></span><span id="rb-lives-pts" class="text-rose-600 font-bold"></span></div>
+        <div class="flex justify-between"><span>⏱️ Masa diambil: <b id="rb-time"></b></span><span id="rb-time-pts" class="text-sky-600 font-bold"></span></div>
+        <div class="flex justify-between border-t-2 border-indigo-200 mt-2 pt-2 text-lg"><span>⭐ Jumlah skor</span><b id="rb-total" class="text-indigo-600"></b></div>
+      </div>
+      <p id="result-extra" class="text-indigo-600 font-bold text-sm mb-3"></p>
+      <div class="flex flex-col gap-3 items-center">
+        <button id="btn-retry" class="btn-fun btn-orange ar-btn" style="font-size:1.05rem">🔄 Main Semula</button>
+        <button id="btn-result-review" class="btn-fun btn-blue ar-btn" style="font-size:1.05rem">📖 Ulang Kaji Jawapan Saya</button>
+        <button id="btn-result-board" class="hidden btn-fun ar-btn" style="font-size:1.05rem">🏅 Lihat Papan Skor</button>
+        <button id="btn-return-menu" class="btn-fun btn-blue ar-btn" style="font-size:1.05rem">👥 Kembali ke Menu Pesakit</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- FINAL / SCOREBOARD -->
+  <section id="page-final" class="page">
+    <div class="m-auto card pop-in max-w-xl w-full p-5 md:p-7 text-center">
+      <div id="final-crown" class="text-6xl crown">🏅</div>
+      <h2 id="final-title" class="title" style="font-size:clamp(1.8rem,6vw,2.8rem)">PAPAN SKOR</h2>
+      <div id="final-champ" class="my-3"></div>
+      <div id="final-list" class="flex flex-col gap-2 text-left"></div>
+      <p id="final-note" class="text-xs text-slate-500 mt-3"></p>
+      <div class="flex justify-center gap-3 flex-wrap mt-4">
+        <button id="btn-final-back" class="btn-fun btn-blue ar-btn" style="font-size:1.05rem">👥 Menu Pesakit</button>
+        <button id="btn-final-reset" class="btn-fun btn-orange ar-btn" style="font-size:1.05rem">🗑️ Padam Skor</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- STUDY REVIEW -->
+  <section id="page-review" class="page">
+    <div class="m-auto card pop-in max-w-5xl w-full p-5 md:p-7">
+      <div class="text-center">
+        <div id="review-patient-avatar" class="text-5xl mascot">🩺</div>
+        <h2 id="review-title" class="title-sm">ULANG KAJI</h2>
+        <p id="review-summary" class="text-sm text-slate-600 mt-1"></p>
+        <p class="text-xs text-slate-500 mt-1">Jawapan yang dipilih, jawapan betul dan penerangan untuk setiap soalan.</p>
+      </div>
+      <div id="review-tabs" class="hidden flex justify-center gap-2 flex-wrap mt-3"></div>
+      <div id="review-notice" class="hidden mt-3 p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 text-amber-900 text-xs font-semibold text-left"></div>
+      <div id="review-questions" class="max-h-[62vh] overflow-y-auto flex flex-col gap-3 mt-4 pr-1"></div>
+      <div class="flex justify-center mt-4">
+        <button id="btn-review-back" class="btn-fun btn-blue ar-btn" style="font-size:1.05rem">⬅️ Kembali ke Papan Skor</button>
+      </div>
+    </div>
+  </section>
+
+  <canvas id="fx"></canvas>
+  <canvas id="hand-canvas"></canvas>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const rand = (a, b) => a + Math.random() * (b - a);
+    function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+    /* ==========================================
+       1. SOUND EFFECTS (Web Audio)
+       ========================================== */
+    const AudioEngine = {
+      ctx: null,
+      musicEnabled: true,
+      musicTimer: null,
+      musicIndex: 0,
+      init() {
+        if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) this.ctx = new AC(); }
+        if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+      },
+      tone(type, f1, f2, dur, vol, when = 0) {
+        this.init(); if (!this.ctx) return;
+        const t = this.ctx.currentTime + when;
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = type; o.frequency.setValueAtTime(f1, t);
+        if (f2 !== f1) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g); g.connect(this.ctx.destination); o.start(t); o.stop(t + dur);
+      },
+      playTap() { this.tone('sine', 500, 700, 0.08, 0.15); },
+      playGrabSound() { this.tone('sine', 400, 800, 0.1, 0.2); },
+      playDropSound() { this.tone('triangle', 600, 200, 0.12, 0.25); },
+      playCorrectSound() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.tone('sine', f, f, 0.25, 0.2, i * 0.08)); },
+      playWrongSound() { this.tone('sawtooth', 220, 90, 0.35, 0.25); this.tone('square', 150, 60, 0.35, 0.12); },
+      playWinSound() { [440, 554.37, 659.25, 880, 1108.7].forEach((f, i) => this.tone('triangle', f, f, 0.3, 0.25, i * 0.12)); },
+      startMusic() {
+        if (!this.musicEnabled || this.musicTimer) return;
+        this.init();
+        if (!this.ctx) return;
+        const melody = [523.25, 659.25, 783.99, 659.25, 587.33, 659.25, 523.25, 392, 440, 523.25, 659.25, 523.25, 440, 392, 440, 523.25];
+        const playNote = () => {
+          this.tone('sine', melody[this.musicIndex], melody[this.musicIndex], 0.34, 0.035);
+          this.musicIndex = (this.musicIndex + 1) % melody.length;
+        };
+        playNote();
+        this.musicTimer = setInterval(playNote, 360);
+      },
+      stopMusic() {
+        clearInterval(this.musicTimer);
+        this.musicTimer = null;
+      }
+    };
+    document.addEventListener('click', e => { if (e.target.closest && e.target.closest('.ar-btn')) AudioEngine.playTap(); });
+
+    /* ==========================================
+       2. ANIMATED SCENES (SVG) FOR EACH PATIENT
+       ========================================== */
+    function pill(text, cls) {
+      return `<g class="${cls}"><rect x="50" y="8" width="200" height="26" rx="13" fill="#fff" stroke="#f59e0b" stroke-width="2.5"/>` +
+             `<text x="150" y="26" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e293b">${text}</text></g>`;
+    }
+    let LABELS_ON = false;
+    function labels(start, a, b) { return LABELS_ON ? pill(start, 'lbl-start') + pill(a, 'lbl-a') + pill(b, 'lbl-b') : ''; }
+    const CLOUDS = `<g class="cloud"><ellipse cx="40" cy="64" rx="20" ry="9" fill="#fff" opacity=".85"/><ellipse cx="55" cy="60" rx="13" ry="8" fill="#fff" opacity=".85"/></g>
+                    <g class="cloud c2"><ellipse cx="250" cy="72" rx="16" ry="7" fill="#fff" opacity=".8"/></g>`;
+    const KAABA = `<g class="qib"><text x="258" y="47" text-anchor="middle" font-size="10" font-weight="700" fill="#4338ca">Qiblat</text>
+      <rect x="236" y="52" width="44" height="44" rx="4" fill="#1f2937"/><rect x="236" y="62" width="44" height="6" fill="#fbbf24"/>
+      <rect x="252" y="76" width="12" height="20" rx="2" fill="#fbbf24"/></g>`;
+    const SKIN = '#ffd7b5';
+
+    // During the quiz the scenes carry NO clues (no labels, no Qiblat marker); the full demo is only shown on the win screen.
+    function sceneSVG(key, uid, demo) {
+      LABELS_ON = !!demo;
+      let svg = sceneSVGRaw(key, uid);
+      if (!demo) svg = svg.replace(/<g class="qib">[\s\S]*?<\/g>/g, '').replace(/<(path|polygon) class="dash"[^>]*\/>/g, '');
+      return svg;
+    }
+    function sceneSVGRaw(key, uid) {
+      const open = `<svg viewBox="0 0 300 200" class="scene-svg" xmlns="http://www.w3.org/2000/svg">`;
+      if (key === 'p1') { // Ahmad: sitting, bows forward
+        return open + `
+          <rect width="300" height="200" rx="24" fill="#d1fae5"/>${CLOUDS}
+          <rect y="170" width="300" height="30" fill="#6ee7b7" opacity=".6"/>
+          <rect x="60" y="162" width="170" height="12" rx="6" fill="#10b981"/>
+          <path d="M120 150 L188 150" stroke="#2563eb" stroke-width="22" stroke-linecap="round"/>
+          <circle cx="192" cy="150" r="10" fill="${SKIN}"/>
+          <rect x="148" y="138" width="38" height="25" rx="11" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+          <path d="M155 145 L178 145 M155 152 L178 152" stroke="#e2e8f0" stroke-width="2"/>
+          <g class="bowing" style="transform-origin:120px 150px;--r:36deg;--s:62deg">
+            <rect x="106" y="88" width="28" height="66" rx="14" fill="#f59e0b"/>
+            <path d="M120 100 Q140 112 146 134" stroke="${SKIN}" stroke-width="9" fill="none" stroke-linecap="round"/>
+            <circle cx="147" cy="136" r="6" fill="${SKIN}"/>
+            <circle cx="120" cy="70" r="19" fill="${SKIN}"/>
+            <rect x="102" y="46" width="36" height="14" rx="4" fill="#111827"/><rect x="102" y="52" width="36" height="2.5" fill="#fbbf24"/>
+            <circle cx="128" cy="70" r="2.6" fill="#1e293b"/>
+            <path d="M124 78 Q129 83 134 77" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <circle cx="132" cy="75" r="3.5" fill="#fda4af" opacity=".7"/>
+          </g>
+          ${labels('Duduk bersedia 🧎', 'Rukuk: bongkok sederhana', 'Sujud: lebih rendah ⬇️')}
+        </svg>`;
+      }
+      if (key === 'p2') { // Farhan: wheelchair, head nods
+        return open + `
+          <rect width="300" height="200" rx="24" fill="#cffafe"/>${CLOUDS}
+          <rect y="188" width="300" height="12" fill="#67e8f9" opacity=".6"/>
+          <rect x="84" y="92" width="10" height="70" rx="5" fill="#64748b"/>
+          <rect x="84" y="152" width="84" height="10" rx="5" fill="#64748b"/>
+          <path d="M120 150 L168 150 L168 178" stroke="#1d4ed8" stroke-width="20" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <ellipse cx="176" cy="183" rx="12" ry="6" fill="#111827"/>
+          <rect x="106" y="92" width="28" height="62" rx="14" fill="#a78bfa"/>
+          <path d="M120 104 Q140 116 146 134" stroke="${SKIN}" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <circle cx="147" cy="136" r="6" fill="${SKIN}"/>
+          <circle cx="110" cy="168" r="24" fill="none" stroke="#334155" stroke-width="5"/><circle cx="110" cy="168" r="4" fill="#334155"/>
+          <circle cx="172" cy="186" r="7" fill="none" stroke="#334155" stroke-width="4"/>
+          <rect x="109" y="80" width="22" height="12" rx="5" fill="#fff" stroke="#94a3b8" stroke-width="2"/>
+          <g class="bowing" style="transform-origin:120px 88px;--r:16deg;--s:34deg">
+            <circle cx="120" cy="66" r="19" fill="${SKIN}"/>
+            <path d="M101 64 Q102 45 121 46 Q140 47 139 61 Q126 52 101 64Z" fill="#3b2a20"/>
+            <circle cx="128" cy="67" r="2.6" fill="#1e293b"/>
+            <path d="M124 75 Q129 80 134 74" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <circle cx="132" cy="72" r="3.5" fill="#fda4af" opacity=".7"/>
+          </g>
+          ${labels('Duduk tegak di kerusi', 'Rukuk: angguk kepala', 'Sujud: angguk lebih rendah ⬇️')}
+        </svg>`;
+      }
+      if (key === 'p3') { // Aminah: side-lying facing Qiblat
+        return open + `
+          <rect width="300" height="200" rx="24" fill="#e0e7ff"/>${CLOUDS}
+          <rect y="188" width="300" height="12" fill="#a5b4fc" opacity=".6"/>
+          ${KAABA}
+          <rect x="38" y="158" width="8" height="30" fill="#64748b"/><rect x="254" y="158" width="8" height="30" fill="#64748b"/>
+          <rect x="30" y="148" width="240" height="12" rx="6" fill="#94a3b8"/>
+          <rect x="34" y="126" width="232" height="26" rx="13" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+          <ellipse cx="68" cy="124" rx="34" ry="13" fill="#fde68a"/>
+          <path d="M92 118 L215 118" stroke="#f9a8d4" stroke-width="32" stroke-linecap="round"/>
+          <rect x="112" y="102" width="132" height="32" rx="16" fill="#fb7185"/>
+          <circle cx="104" cy="124" r="7" fill="${SKIN}"/>
+          <path class="dash" d="M96 96 Q165 38 230 76" fill="none" stroke="#6366f1" stroke-width="3.5" stroke-linecap="round"/>
+          <polygon class="dash" points="234,78 221,76 227,66" fill="#6366f1"/>
+          <g class="bowing" style="transform-origin:92px 118px;--r:-10deg;--s:-20deg">
+            <circle cx="70" cy="106" r="25" fill="#ec4899"/>
+            <circle cx="72" cy="108" r="17" fill="${SKIN}"/>
+            <circle cx="66" cy="106" r="2.3" fill="#1e293b"/><circle cx="79" cy="106" r="2.3" fill="#1e293b"/>
+            <path d="M67 115 Q73 120 79 115" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <circle cx="62" cy="112" r="3" fill="#fda4af" opacity=".7"/><circle cx="83" cy="112" r="3" fill="#fda4af" opacity=".7"/>
+          </g>
+          ${labels('Mengiring ke rusuk kanan, muka ke Qiblat', 'Rukuk: isyarat kepala', 'Sujud: tunduk lebih rendah')}
+        </svg>`;
+      }
+      if (key === 'p5') { // Pak Hamid: standing, bows head
+        return open + `
+          <rect width="300" height="200" rx="24" fill="#ffedd5"/>${CLOUDS}
+          ${KAABA}
+          <rect y="176" width="300" height="24" fill="#fdba74" opacity=".6"/>
+          <rect x="60" y="170" width="120" height="14" rx="6" fill="#10b981"/>
+          <rect x="70" y="174" width="100" height="3" rx="1.5" fill="#6ee7b7"/>
+          <rect x="106" y="124" width="13" height="48" rx="6" fill="#1e3a8a"/>
+          <rect x="121" y="124" width="13" height="48" rx="6" fill="#1e3a8a"/>
+          <ellipse cx="116" cy="172" rx="10" ry="4" fill="${SKIN}"/><ellipse cx="130" cy="172" rx="10" ry="4" fill="${SKIN}"/>
+          <rect x="100" y="80" width="40" height="54" rx="15" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+          <rect x="100" y="108" width="40" height="15" rx="4" fill="#f97316"/><path d="M106 115 L134 115" stroke="#fed7aa" stroke-width="2"/>
+          <path d="M106 94 Q118 112 136 102" stroke="${SKIN}" stroke-width="9" fill="none" stroke-linecap="round"/>
+          <g class="bowing" style="transform-origin:120px 82px;--r:22deg;--s:44deg">
+            <circle cx="120" cy="62" r="19" fill="${SKIN}"/>
+            <path d="M101 58 Q102 40 120 40 Q138 40 139 58 Z" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+            <path d="M104 68 Q120 96 136 68 Q120 80 104 68Z" fill="#e5e7eb"/>
+            <circle cx="128" cy="62" r="2.6" fill="#1e293b"/>
+            <path d="M124 72 Q129 76 134 71" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+          </g>
+          ${labels('Berdiri tegak bersedia 🧍', 'Rukuk: tunduk sedikit', 'Sujud: tunduk lebih rendah ⬇️')}
+        </svg>`;
+      }
+      if (key === 'p6') { // Liyana: supine, head and hands still move
+        return open + `
+          <rect width="300" height="200" rx="24" fill="#fce7f3"/>${CLOUDS}
+          <rect y="188" width="300" height="12" fill="#f9a8d4" opacity=".6"/>
+          ${KAABA}
+          <rect x="38" y="158" width="8" height="30" fill="#64748b"/><rect x="254" y="158" width="8" height="30" fill="#64748b"/>
+          <rect x="30" y="148" width="240" height="12" rx="6" fill="#94a3b8"/>
+          <rect x="34" y="132" width="232" height="22" rx="11" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+          <ellipse cx="62" cy="126" rx="32" ry="12" fill="#fde68a"/><ellipse cx="68" cy="116" rx="26" ry="9" fill="#fef3c7"/>
+          <path d="M95 128 L205 128" stroke="#a7f3d0" stroke-width="30" stroke-linecap="round"/>
+          <rect x="112" y="114" width="108" height="30" rx="15" fill="#34d399"/>
+          <rect x="206" y="116" width="46" height="24" rx="11" fill="#fff" stroke="#94a3b8" stroke-width="2"/>
+          <ellipse cx="256" cy="124" rx="7" ry="11" fill="${SKIN}"/>
+          <g class="handlift">
+            <path d="M128 118 Q146 100 166 116" stroke="${SKIN}" stroke-width="9" fill="none" stroke-linecap="round"/>
+            <circle cx="167" cy="117" r="6" fill="${SKIN}"/>
+          </g>
+          <g class="bowing" style="transform-origin:96px 112px;--r:14deg;--s:28deg">
+            <circle cx="70" cy="104" r="25" fill="#ec4899"/>
+            <circle cx="72" cy="106" r="17" fill="${SKIN}"/>
+            <circle cx="66" cy="104" r="2.3" fill="#1e293b"/><circle cx="79" cy="104" r="2.3" fill="#1e293b"/>
+            <path d="M67 113 Q73 118 79 113" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+            <circle cx="62" cy="110" r="3" fill="#fda4af" opacity=".7"/><circle cx="83" cy="110" r="3" fill="#fda4af" opacity=".7"/>
+          </g>
+          ${labels('Takbir: angkat tangan 🙌', 'Rukuk: angguk kepala', 'Sujud: angguk lebih rendah ⬇️')}
+        </svg>`;
+      }
+      // p4 - Khairul: supine, eye gesture bubble
+      return open + `
+        <defs><clipPath id="eyeclip-${uid}"><ellipse cx="46" cy="62" rx="20" ry="12"/></clipPath></defs>
+        <rect width="300" height="200" rx="24" fill="#f3e8ff"/>${CLOUDS}
+        <rect y="188" width="300" height="12" fill="#d8b4fe" opacity=".6"/>
+        ${KAABA}
+        <rect x="38" y="158" width="8" height="30" fill="#64748b"/><rect x="254" y="158" width="8" height="30" fill="#64748b"/>
+        <rect x="30" y="148" width="240" height="12" rx="6" fill="#94a3b8"/>
+        <rect x="34" y="132" width="232" height="22" rx="11" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+        <ellipse cx="64" cy="126" rx="30" ry="12" fill="#fde68a"/><ellipse cx="72" cy="117" rx="24" ry="9" fill="#fef3c7"/>
+        <path d="M95 128 L232 128" stroke="#fdba74" stroke-width="30" stroke-linecap="round"/>
+        <rect x="120" y="114" width="124" height="30" rx="15" fill="#a78bfa"/>
+        <ellipse cx="248" cy="112" rx="9" ry="14" fill="${SKIN}"/>
+        <circle cx="72" cy="104" r="19" fill="${SKIN}"/>
+        <path d="M54 100 Q58 82 76 84 Q92 86 90 98 Q76 90 54 100Z" fill="#3b2a20"/>
+        <circle cx="79" cy="104" r="2.4" fill="#1e293b"/>
+        <path d="M74 111 Q79 115 84 110" stroke="#1e293b" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <path d="M52 88 L64 96" stroke="#8b5cf6" stroke-width="2.5" stroke-dasharray="4 4"/>
+        <circle cx="46" cy="62" r="28" fill="#fff" stroke="#8b5cf6" stroke-width="3.5"/>
+        <ellipse cx="46" cy="62" rx="20" ry="12" fill="#fff" stroke="#e2e8f0" stroke-width="1"/>
+        <g clip-path="url(#eyeclip-${uid})">
+          <circle cx="46" cy="62" r="9" fill="#78350f"/><circle cx="46" cy="62" r="4.5" fill="#111827"/><circle cx="43" cy="59" r="2.2" fill="#fff"/>
+          <rect class="lid" x="24" y="50" width="44" height="24" fill="${SKIN}" style="transform-origin:46px 50px;transform:scaleY(0)"/>
+        </g>
+        ${labels('Menelentang, kaki ke Qiblat', 'Rukuk: mata separuh pejam', 'Sujud: mata pejam penuh')}
+      </svg>`;
+    }
+
+    /* ==========================================
+       3. DATA SOALAN (KSSM TINGKATAN 2 UNIT 3)
+       ========================================== */
+    // NOTE: the first option of every question is the correct one (correct: 0). Options are shuffled when shown.
+    const GAME_DATA = {
+      p1: {
+        name: "Ahmad", avatar: "👦", theme: "#10b981",
+        condition: "Ahmad patah kaki kanan dan kakinya dibalut simen. Doktor melarangnya menapak langsung. Dia masih sedar dan bertenaga, dan waktu Zohor sudah masuk.",
+        questions: [
+          { q: "Ahmad tidak dapat berdiri sama sekali. Apakah tindakan yang paling tepat bagi solat Zohornya?",
+            options: ["Menunaikan solat mengikut kemampuan yang ada", "Menangguhkan solat sehingga kakinya sembuh", "Mengqadakan solat selepas keluar dari hospital", "Berniat sahaja tanpa melakukan perbuatan solat"], correct: 0,
+            explain: "Solat wajib ditunaikan selagi akal masih sedar. Ahmad solat mengikut kemampuan, iaitu sambil duduk." },
+          { q: "Ahmad perlu memilih cara duduk. Manakah yang paling afdal ketika menggantikan posisi berdiri?",
+            options: ["Duduk iftirasy", "Duduk tawarruk", "Duduk melunjurkan kedua-dua kaki", "Duduk bersandar penuh pada dinding"], correct: 0,
+            explain: "Duduk iftirasy ialah cara yang afdal, sama seperti duduk ketika tahiyyat awal." },
+          { q: "Tiba pada rukun rukuk, apakah yang perlu Ahmad lakukan?",
+            options: ["Membongkokkan badan sehingga dahi sejajar dengan lutut", "Menundukkan kepala sahaja dengan badan tegak", "Kekal duduk tegak sambil memejamkan mata", "Terus bersujud tanpa membongkok dahulu"], correct: 0,
+            explain: "Badan Ahmad masih boleh dibongkokkan, jadi rukuk dibuat dengan dahi sejajar dengan lutut." },
+          { q: "Selepas rukuk, Ahmad mahu bersujud. Apakah yang membezakan sujud daripada rukuk?",
+            options: ["Badan dibongkokkan lebih rendah daripada kadar rukuk", "Badan dibongkokkan pada kadar yang sama seperti rukuk", "Kedua-dua tangan diangkat ke paras bahu", "Badan ditegakkan semula sambil mendongak"], correct: 0,
+            explain: "Sujud mesti lebih rendah daripada rukuk supaya jelas perbezaannya." },
+          { q: "Apakah yang dimaksudkan dengan rukhsah dalam ibadah?",
+            options: ["Kelonggaran yang diberikan oleh Allah SWT kepada umat Islam dalam melaksanakan ibadah", "Kewajipan meninggalkan ibadah ketika menghadapi kesusahan", "Pilihan untuk melakukan ibadah atau tidak", "Peraturan yang membebankan umat Islam"], correct: 0,
+            explain: "Rukhsah merujuk kepada kelonggaran yang diberikan oleh Allah SWT kepada umat Islam dalam melaksanakan ibadah." }
+        ]
+      },
+      p2: {
+        name: "Farhan", avatar: "🧒", theme: "#0ea5e9",
+        condition: "Farhan cedera di tulang belakang akibat kemalangan. Dia duduk di atas kerusi roda dan doktor melarangnya membongkokkan badan. Namun, lehernya masih boleh bergerak seperti biasa.",
+        questions: [
+          { q: "Badan Farhan tidak boleh dibongkokkan. Bagaimanakah dia menandakan rukuk dan sujud?",
+            options: ["Menundukkan kepala", "Menggugurkan rukuk dan sujud, lalu meneruskan rukun lain", "Menyebut perkataan rukuk dan sujud dalam hati sahaja", "Memejamkan mata sepanjang solat"], correct: 0,
+            explain: "Apabila badan tidak boleh dibongkokkan, rukuk dan sujud ditandakan dengan menundukkan kepala." },
+          { q: "Bagaimanakah Farhan membezakan rukuk dan sujud menggunakan kepalanya?",
+            options: ["Tunduk lebih rendah semasa sujud berbanding rukuk", "Tunduk lebih rendah semasa rukuk berbanding sujud", "Tunduk pada kadar yang sama, bezanya pada bacaan", "Menunduk semasa rukuk, mendongak semasa sujud"], correct: 0,
+            explain: "Tundukan kepala untuk sujud mesti lebih rendah daripada tundukan untuk rukuk." },
+          { q: "Keesokan harinya leher Farhan menjadi kaku sehingga kepalanya langsung tidak boleh digerakkan. Apakah langkah seterusnya?",
+            options: ["Menggunakan isyarat kelopak mata", "Menggerakkan jari tangan ke bawah", "Terus berniat dalam hati sahaja", "Menangguhkan solat sehingga lehernya pulih"], correct: 0,
+            explain: "Jika kepala tidak dapat digerakkan, isyarat dibuat dengan kelopak mata." },
+          { q: "Mengapakah Allah SWT memberikan rukhsah kepada hamba-Nya?",
+            options: ["Supaya manusia dapat melaksanakan ibadah mengikut kemampuan", "Supaya manusia bebas meninggalkan ibadah", "Supaya manusia tidak perlu menjaga kewajipan agama", "Supaya manusia dapat mengubah hukum agama"], correct: 0,
+            explain: "Rukhsah merujuk kepada kelonggaran yang diberikan oleh Allah SWT kepada umat Islam dalam melaksanakan ibadah." },
+          { q: "Antara berikut, manakah merupakan hikmah rukhsah dalam ibadah?",
+            options: ["Memberi kemudahan kepada orang yang sakit atau uzur", "Membebankan orang yang sihat dengan ibadah tambahan", "Menggalakkan orang untuk meninggalkan ibadah", "Menyukarkan orang untuk menunaikan ibadah"], correct: 0,
+            explain: "Rukhsah memberi kemudahan kepada orang yang sakit atau uzur supaya mereka dapat menunaikan ibadah mengikut kemampuan."
+          }
+        ]
+      },
+      p3: {
+        name: "Aminah", avatar: "🧕", theme: "#6366f1",
+        condition: "Aminah baru menjalani pembedahan perut. Doktor melarangnya duduk atau berdiri kerana luka bedahnya belum sembuh. Dia boleh berbaring mengiring dengan selesa.",
+        questions: [
+          { q: "Aminah tidak dapat duduk, tetapi mampu berbaring mengiring. Posisi manakah yang perlu diutamakan?",
+            options: ["Berbaring mengiring di atas rusuk", "Berbaring menelentang dengan kaki ke Qiblat", "Berbaring meniarap menghadap Qiblat", "Duduk bersandar pada bantal yang tinggi"], correct: 0,
+            explain: "Jika tidak mampu duduk, solat dilakukan secara mengiring. Menelentang hanya jika mengiring pun tidak mampu." },
+          { q: "Ketika mengiring, bahagian badan manakah yang perlu dihadapkan ke arah Qiblat?",
+            options: ["Muka dan dada", "Belakang badan", "Hujung kaki sahaja", "Tidak perlu, asalkan niatnya betul"], correct: 0,
+            explain: "Muka dan dada dihadapkan ke arah Qiblat." },
+          { q: "Aminah boleh mengiring ke kiri atau ke kanan. Manakah yang lebih afdal?",
+            options: ["Rusuk kanan, seperti kedudukan jenazah di liang lahad", "Rusuk kiri, kerana jantung berada di sebelah kiri", "Bergilir kiri dan kanan setiap rakaat", "Kedua-duanya sama sahaja tanpa keutamaan"], correct: 0,
+            explain: "Rusuk kanan lebih afdal, seperti jenazah di liang lahad. Jika tidak mampu, barulah rusuk kiri." },
+          { q: "Bagaimanakah Aminah menandakan rukuk dan sujud semasa mengiring?",
+            options: ["Menundukkan kepala, sujud lebih rendah daripada rukuk", "Meniarap sebentar kemudian mengiring semula", "Mengangkat tangan sekali untuk rukuk dan dua kali untuk sujud", "Berhenti sebentar tanpa sebarang pergerakan"], correct: 0,
+            explain: "Rukuk dan sujud ditandakan dengan menundukkan kepala, dan tundukan sujud lebih rendah." },
+          { q: " Apakah yang dapat dibuktikan melalui pemberian rukhsah oleh Allah SWT?",
+            options: ["Allah SWT Maha Pengasih dan Maha Penyayang kepada hamba-Nya", "Allah SWT tidak peduli dengan kesusahan hamba-Nya", "Allah SWT hanya memberi kelonggaran kepada orang kaya sahaja", "Allah SWT tidak menghendaki hamba-Nya menunaikan ibadah"], correct: 0,
+            explain: "Pemberian rukhsah menunjukkan bahawa Allah SWT Maha Pengasih dan Maha Penyayang kepada hamba-Nya, kerana Dia memahami kesusahan mereka."
+          }
+        ]
+      },
+      p4: {
+        name: "Khairul", avatar: "🧑", theme: "#a855f7",
+        condition: "Khairul lumpuh akibat strok yang teruk. Dia tidak dapat mengiring dan kepalanya tidak boleh digerakkan, tetapi dia masih sedar sepenuhnya.",
+        questions: [
+          { q: "Khairul tidak dapat mengiring. Bagaimanakah posisi baringnya yang betul?",
+            options: ["Telentang, kaki ke arah Qiblat, kepala dialas bantal sedikit tinggi", "Telentang, kepala ke arah Qiblat", "Meniarap, muka ke arah Qiblat", "Telentang rata tanpa bantal, bebas arah"], correct: 0,
+            explain: "Khairul menelentang dengan kaki ke arah Qiblat, dan kepala dialas supaya mukanya menghadap Qiblat." },
+          { q: "Kepala Khairul tidak boleh digerakkan. Anggota manakah yang digunakan untuk isyarat rukuk dan sujud?",
+            options: ["Kelopak mata", "Jari tangan", "Bahu", "Lidah"], correct: 0,
+            explain: "Apabila kepala tidak dapat digerakkan, isyarat dibuat dengan kelopak mata." },
+          { q: "Bagaimanakah Khairul membezakan isyarat rukuk dengan isyarat sujud?",
+            options: ["Rukuk: pejam separuh. Sujud: pejam sepenuhnya", "Rukuk: pejam sepenuhnya. Sujud: pejam separuh", "Rukuk: pejam mata. Sujud: buka mata seluasnya", "Kedua-duanya dengan berkelip sekali sahaja"], correct: 0,
+            explain: "Isyarat sujud mesti lebih rendah daripada rukuk, iaitu mata dipejam lebih rapat." },
+          { q: "Jika mata Khairul juga tidak dapat digerakkan, bagaimanakah solatnya?",
+            options: ["Dilakukan dalam hati dengan mengingati rukun satu persatu", "Digugurkan selagi dia sakit", "Diwakilkan kepada ahli keluarganya", "Diqadakan semuanya selepas sembuh"], correct: 0,
+            explain: "Solat tidak gugur selagi akal masih sedar. Ia dilakukan dalam hati dengan mengingati rukun-rukunnya." },
+          { q: "Bagaimanakah rukhsah dapat membantu pesakit dalam kehidupan seharian?",
+            options: ["Pesakit dapat melaksanakan ibadah tanpa mengabaikan keadaan kesihatan", "Pesakit tidak perlu menunaikan ibadah", "Pesakit boleh meninggalkan semua kewajipan agama", "Pesakit tidak perlu berusaha untuk beribadah"], correct: 0,
+            explain: "Rukhsah memberi kemudahan dan kelonggaran kepada pesakit supaya mereka dapat menunaikan ibadah mengikut kemampuan." }
+        ]
+      },
+      p5: {
+        name: "Pak Hamid", avatar: "👴", theme: "#f97316",
+        condition: "Pak Hamid warga emas yang mengalami masalah tulang belakang. Dia masih kuat berdiri di atas kedua-dua kakinya, tetapi pinggangnya sangat sakit setiap kali cuba membongkok atau meletakkan dahi ke lantai.",
+        questions: [
+          { q: "Pak Hamid kuat berdiri tetapi tidak mampu rukuk dan sujud. Bagaimanakah dia memulakan solatnya?",
+            options: ["Berdiri seperti biasa", "Duduk sepanjang solat", "Berbaring mengiring sejak awal solat", "Menangguhkan solat sehingga sakit pinggangnya pulih"], correct: 0,
+            explain: "Berdiri ialah rukun yang masih mampu dilakukan, maka ia tidak boleh ditinggalkan." },
+          { q: "Apabila tiba rukun rukuk, apakah yang dilakukan oleh Pak Hamid?",
+            options: ["Menundukkan badan atau kepala sekadar termampu", "Kekal tegak tanpa sebarang pergerakan", "Mengangkat kedua-dua tangan ke paras telinga", "Duduk di lantai lalu menunggu rukun seterusnya"], correct: 0,
+            explain: "Rukuk dibuat dengan menundukkan badan atau kepala sekadar termampu." },
+          { q: "Seterusnya tiba rukun sujud. Bagaimanakah Pak Hamid menandakannya?",
+            options: ["Tunduk lebih rendah daripada tundukan semasa rukuk", "Tunduk pada kadar yang sama dengan rukuk", "Berdiri tegak sambil mendongak ke atas", "Menggugurkan sujud kerana sudah rukuk"], correct: 0,
+            explain: "Sujud ditandakan dengan tunduk yang lebih rendah daripada rukuk." },
+          { q: "Jika Pak Hamid langsung tidak mampu menunduk kerana terlalu sakit, apakah langkah seterusnya?",
+            options: ["Menggunakan isyarat kelopak mata", "Menggerakkan tangan ke bawah", "Menggugurkan rukuk dan sujud sahaja", "Beralih kepada solat dalam hati"], correct: 0,
+            explain: "Jika tunduk pun tidak mampu, isyarat dibuat dengan kelopak mata. Solat dalam hati ialah pilihan terakhir." },
+          { q: "Farah melihat rakannya yang sedang sakit menunaikan solat secara duduk. Apakah tindakan yang menunjukkan kefahaman Farah tentang rukhsah?",
+            options: ["Farah memuji rakannya kerana menunaikan solat mengikut kemampuan", "Farah menyuruh rakannya menangguhkan solat sehingga sembuh", "Farah menganggap rakannya tidak perlu menunaikan solat", "Farah menasihati rakannya untuk berbaring sahaja"], correct: 0,
+            explain: "Farah memahami bahawa rukhsah membolehkan pesakit menunaikan solat mengikut kemampuan, dan memuji rakannya kerana melakukannya."
+          }
+        ]
+      },
+      p6: {
+        name: "Liyana", avatar: "👩", theme: "#ec4899",
+        condition: "Liyana patah tulang paha dan kakinya diikat pada alat penarik di katil hospital. Dia tidak boleh duduk atau mengiring, tetapi masih boleh menggerakkan kepala dan kedua-dua tangannya.",
+        questions: [
+          { q: "Liyana tidak boleh duduk dan tidak boleh mengiring. Bagaimanakah posisi badannya ketika solat?",
+            options: ["Menelentang dengan kaki menghadap Qiblat", "Menelentang dengan kepala menghadap Qiblat", "Meniarap dengan muka menghadap Qiblat", "Mengiring dengan muka menghadap Qiblat"], correct: 0,
+            explain: "Apabila tidak mampu duduk dan mengiring, solat dilakukan secara menelentang dengan kaki ke arah Qiblat." },
+          { q: "Selepas kakinya menghadap Qiblat, apakah yang perlu dibuat pada kepala Liyana supaya mukanya turut menghala ke Qiblat?",
+            options: ["Dialas bantal supaya sedikit tinggi", "Dibiarkan rata tanpa sebarang alas", "Dipusing ke kiri sepanjang solat", "Ditutup dengan kain supaya tidak tertoleh"], correct: 0,
+            explain: "Kepala dialas bantal sedikit tinggi supaya muka menghadap Qiblat." },
+          { q: "Liyana masih boleh menggerakkan tangannya. Bagaimanakah tangan itu digunakan semasa solat?",
+            options: ["Diangkat semasa takbir, kemudian disedekapkan", "Dibiarkan lurus di sisi sepanjang solat", "Digunakan sebagai isyarat rukuk dan sujud", "Ditekan pada dahi untuk menggantikan sujud"], correct: 0,
+            explain: "Liyana masih mampu mengangkat tangan untuk takbiratulihram dan bersedekap seperti biasa." },
+          { q: "Bagaimanakah Liyana menandakan rukuk dan sujud?",
+            options: ["Menganggukkan kepala, sujud lebih rendah daripada rukuk", "Memejamkan mata separuh untuk rukuk dan penuh untuk sujud", "Menggerakkan jari: sekali untuk rukuk, dua kali untuk sujud", "Berniat dalam hati sahaja"], correct: 0,
+            explain: "Kepalanya masih boleh digerakkan, maka isyarat kepala digunakan. Isyarat mata hanya bila kepala tidak dapat digerakkan." },
+          { q: "Apakah kesan sekiranya seseorang memahami hikmah rukhsah dalam ibadah?",
+            options: ["Mereka dapat menunaikan ibadah dengan penuh kesedaran dan keikhlasan walaupun dalam keadaan uzur", "Mereka akan meninggalkan ibadah kerana menganggapnya tidak penting", "Mereka akan mengabaikan kesihatan demi menunaikan ibadah secara sempurna", "Mereka akan menunggu sehingga sembuh sepenuhnya sebelum menunaikan ibadah"], correct: 0,
+            explain: "Memahami hikmah rukhsah membolehkan seseorang menunaikan ibadah dengan penuh kesedaran dan keikhlasan walaupun dalam keadaan uzur, kerana mereka tahu bahawa Allah SWT memberikan kelonggaran berdasarkan kemampuan mereka."
+          }
+        ]
+      }
+    };
+    const LETTER_COLORS = ['#0ea5e9', '#ec4899', '#f59e0b', '#10b981'];
+    const CORRECT_TITLES = ['Betul! 🎉', 'Hebat! 🌟', 'Syabas! 👏', 'Bijak! 🧠'];
+    const WRONG_TEXTS = ['Hampir betul! Cuba kad yang lain 💪', 'Alamak! Jangan putus asa, Doktor! 🩺', 'Cuba lagi, kamu boleh! 🤔'];
+
+    /* ==========================================
+       4. STATE
+       ========================================== */
+    let currentState = 'LANDING', currentPatientKey = null, currentQuestionIdx = 0;
+    let lives = 3, correctCount = 0, startTime = 0, currentAnswerAttempts = [], currentRunId = 0;
+    const TIME_LIMIT = 360;
+    let timerSeconds = 360, timerInterval = null;
+    let locked = false, awaitingNext = false, pendingNext = null;
+    let drag = null;
+    let handX = innerWidth / 2, handY = innerHeight / 2, handPinching = false, handSeen = false, lastHandClick = 0;
+    let cameraStarted = false, hoverEl = null;
+    // progress[key]    = best run per patient (drives the scoreboard)
+    // latestRuns[key]  = the most recent run, saved after EVERY answer so Ulang Kaji always shows what the student really chose
+    function loadJSON(k) {
+      try { const v = JSON.parse(localStorage.getItem(k) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; }
+    }
+    let progress = loadJSON('solatMedicProgress2');
+    let latestRuns = loadJSON('solatMedicLatestRuns');
+    Object.keys(progress).forEach(key => {
+      if (!GAME_DATA[key] || !progress[key] || typeof progress[key] !== 'object') { delete progress[key]; return; }
+      if (progress[key].completed === undefined) progress[key].completed = true;
+    });
+    Object.keys(latestRuns).forEach(key => { if (!GAME_DATA[key] || !latestRuns[key] || typeof latestRuns[key] !== 'object') delete latestRuns[key]; });
+    function saveProgress() { try { localStorage.setItem('solatMedicProgress2', JSON.stringify(progress)); } catch (e) {} }
+    function saveLatest() { try { localStorage.setItem('solatMedicLatestRuns', JSON.stringify(latestRuns)); } catch (e) {} }
+    function snapshotRun(extra) {
+      const p = GAME_DATA[currentPatientKey];
+      return Object.assign({
+        runId: currentRunId, finished: false, completed: false, score: null,
+        correctCount, totalQuestions: p.questions.length, lives,
+        time: Math.min(TIME_LIMIT, Math.round((Date.now() - startTime) / 1000)),
+        answers: currentAnswerAttempts.slice()
+      }, extra || {});
+    }
+
+    /* ==========================================
+       5. DECORATIONS, THREE.JS PARTICLES, CONFETTI
+       ========================================== */
+    (function () {
+      const wrap = $('deco'), em = ['⭐', '🌙', '🕌', '🩺', '💊', '❤️', '✨', '☁️', '🌸', '📿'];
+      for (let i = 0; i < 16; i++) {
+        const s = document.createElement('span');
+        s.textContent = em[i % em.length];
+        s.style.left = rand(0, 96) + 'vw'; s.style.fontSize = rand(1.4, 3) + 'rem';
+        s.style.animationDuration = rand(14, 28) + 's'; s.style.animationDelay = (-rand(0, 28)) + 's';
+        wrap.appendChild(s);
+      }
+    })();
+
+    let renderer3, scene3, camera3, particles3;
+    try {
+      scene3 = new THREE.Scene();
+      camera3 = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 1000);
+      camera3.position.set(0, 0, 5);
+      renderer3 = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+      renderer3.setSize(innerWidth, innerHeight);
+      renderer3.setPixelRatio(Math.min(devicePixelRatio, 2));
+      $('three-container').appendChild(renderer3.domElement);
+      const n = 70, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+      const palette = [[1, .85, .2], [.3, .9, 1], [1, .5, .8], [.5, 1, .6]];
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = (Math.random() - .5) * 11; pos[i * 3 + 1] = (Math.random() - .5) * 8; pos[i * 3 + 2] = (Math.random() - .5) * 4;
+        const c = palette[i % 4]; col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2];
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      particles3 = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.14, vertexColors: true, transparent: true, opacity: 0.8 }));
+      scene3.add(particles3);
+    } catch (e) { console.warn('Three.js unavailable', e); }
+
+    const fx = $('fx'), fctx = fx.getContext('2d');
+    const handCanvas = $('hand-canvas'), hctx = handCanvas.getContext('2d');
+    function resizeCanvases() {
+      fx.width = handCanvas.width = innerWidth; fx.height = handCanvas.height = innerHeight;
+      if (renderer3) { camera3.aspect = innerWidth / innerHeight; camera3.updateProjectionMatrix(); renderer3.setSize(innerWidth, innerHeight); }
+    }
+    window.addEventListener('resize', resizeCanvases); resizeCanvases();
+
+    let parts = [], fxRunning = false;
+    function burst(x, y, n = 70) {
+      const colors = ['#f43f5e', '#f59e0b', '#10b981', '#0ea5e9', '#8b5cf6', '#fde047'], emojis = ['⭐', '✨', '💖', '🌟'];
+      for (let i = 0; i < n; i++) {
+        parts.push({ x, y, vx: rand(-8, 8), vy: rand(-14, -3), g: 0.38, size: rand(7, 13), rot: rand(0, 6), vr: rand(-.3, .3),
+          color: colors[i % colors.length], life: rand(70, 120), emoji: i % 9 === 0 ? emojis[i % emojis.length] : null });
+      }
+      if (!fxRunning) { fxRunning = true; requestAnimationFrame(fxLoop); }
+    }
+    function fxLoop() {
+      fctx.clearRect(0, 0, fx.width, fx.height);
+      parts.forEach(p => {
+        p.vy += p.g; p.x += p.vx; p.y += p.vy; p.vx *= .99; p.rot += p.vr; p.life--;
+        fctx.save(); fctx.translate(p.x, p.y); fctx.rotate(p.rot); fctx.globalAlpha = Math.min(1, p.life / 30);
+        if (p.emoji) { fctx.font = '22px sans-serif'; fctx.fillText(p.emoji, -10, 8); }
+        else { fctx.fillStyle = p.color; fctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+        fctx.restore();
+      });
+      parts = parts.filter(p => p.life > 0 && p.y < fx.height + 40);
+      if (parts.length) requestAnimationFrame(fxLoop); else { fxRunning = false; fctx.clearRect(0, 0, fx.width, fx.height); }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (renderer3) { particles3.rotation.y += 0.002; particles3.rotation.x += 0.0008; renderer3.render(scene3, camera3); }
+    }
+    animate();
+
+    /* ==========================================
+       6. DRAG & DROP ENGINE (mouse / touch / hand)
+       ========================================== */
+    // The dragged card is cloned into <body> as a "ghost". This avoids position:fixed being
+    // trapped inside transformed / backdrop-filter parents (the cause of the old drop bug).
+    function getDragEl(x, y) {
+      const el = document.elementFromPoint(x, y);
+      return el && el.closest ? el.closest('[data-drag]') : null;
+    }
+
+    function startDrag(x, y, source) {
+      if (currentState !== 'GAME' || locked || drag) return false;
+      const el = getDragEl(x, y);
+      if (!el || el.classList.contains('disabled')) return false;
+      const r = el.getBoundingClientRect();
+      const ghost = el.cloneNode(true);
+      ghost.removeAttribute('data-drag');
+      ghost.classList.add('ghost');
+      ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px';
+      ghost.style.width = r.width + 'px'; ghost.style.height = r.height + 'px';
+      document.body.appendChild(ghost);
+      el.classList.add('is-picked');
+      drag = { ghost, src: el, offX: x - r.left, offY: y - r.top, sx: x, sy: y, moved: false, source };
+      AudioEngine.playGrabSound();
+      return true;
+    }
+
+    function overDrop(x, y) {
+      const dz = $('dropzone').getBoundingClientRect(), m = 30;
+      const inside = (px, py) => px >= dz.left - m && px <= dz.right + m && py >= dz.top - m && py <= dz.bottom + m;
+      if (inside(x, y)) return true;
+      if (!drag) return false;
+      const g = drag.ghost.getBoundingClientRect();
+      if (inside(g.left + g.width / 2, g.top + g.height / 2)) return true;
+      const ox = Math.max(0, Math.min(g.right, dz.right) - Math.max(g.left, dz.left));
+      const oy = Math.max(0, Math.min(g.bottom, dz.bottom) - Math.max(g.top, dz.top));
+      return ox * oy > 0.25 * dz.width * dz.height;
+    }
+
+    function moveDrag(x, y) {
+      if (!drag) return;
+      drag.ghost.style.left = (x - drag.offX) + 'px';
+      drag.ghost.style.top = (y - drag.offY) + 'px';
+      if (Math.hypot(x - drag.sx, y - drag.sy) > 12) drag.moved = true;
+      $('dropzone').classList.toggle('dz-hot', overDrop(x, y));
+    }
+
+    function endDrag(x, y) {
+      if (!drag) return;
+      const d = drag; drag = null;
+      const dz = $('dropzone'); dz.classList.remove('dz-hot');
+      const g = d.ghost;
+      const hit = d.moved ? overDrop.call(null, x, y) || ghostOverDrop(g) : true; // a quick tap sends the answer automatically
+      const T = 'left .28s cubic-bezier(.2,.8,.2,1), top .28s cubic-bezier(.2,.8,.2,1), transform .28s, opacity .28s';
+      g.style.transition = T;
+      if (hit) {
+        const r = dz.getBoundingClientRect();
+        g.style.left = (r.left + r.width / 2 - g.offsetWidth / 2) + 'px';
+        g.style.top = (r.top + r.height / 2 - g.offsetHeight / 2) + 'px';
+        g.style.transform = 'scale(.55)'; g.style.opacity = '0';
+        AudioEngine.playDropSound();
+        setTimeout(() => { g.remove(); d.src.classList.remove('is-picked'); submitAnswer(d.src); }, 290);
+      } else {
+        const r = d.src.getBoundingClientRect();
+        g.style.left = r.left + 'px'; g.style.top = r.top + 'px'; g.style.transform = 'scale(1)';
+        setTimeout(() => { g.remove(); d.src.classList.remove('is-picked'); }, 290);
+      }
+    }
+    function ghostOverDrop(g) {
+      const dz = $('dropzone').getBoundingClientRect(), r = g.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      return cx >= dz.left - 30 && cx <= dz.right + 30 && cy >= dz.top - 30 && cy <= dz.bottom + 30;
+    }
+    function cancelDrag() {
+      if (!drag) return;
+      drag.ghost.remove(); drag.src.classList.remove('is-picked'); drag = null;
+      $('dropzone').classList.remove('dz-hot');
+    }
+
+    // Mouse + touch (Pointer Events)
+    document.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      AudioEngine.init();
+      if (startDrag(e.clientX, e.clientY, 'pointer')) e.preventDefault();
+    });
+    document.addEventListener('pointermove', e => { if (drag && drag.source === 'pointer') moveDrag(e.clientX, e.clientY); });
+    document.addEventListener('pointerup', e => { if (drag && drag.source === 'pointer') endDrag(e.clientX, e.clientY); });
+    document.addEventListener('pointercancel', e => { if (drag && drag.source === 'pointer') endDrag(e.clientX, e.clientY); });
+
+    // Hand pinch
+    function handPinchStart(x, y) {
+      AudioEngine.init();
+      if (startDrag(x, y, 'hand')) return;
+      const el = document.elementFromPoint(x, y), btn = el && el.closest ? el.closest('.ar-btn') : null;
+      const now = performance.now();
+      if (btn && now - lastHandClick > 600) { lastHandClick = now; btn.click(); }
+    }
+    function handPinchEnd(x, y) { if (drag && drag.source === 'hand') endDrag(x, y); }
+    function updateHover(x, y) {
+      let t = null;
+      if (!drag) { const el = document.elementFromPoint(x, y); t = el && el.closest ? el.closest('.ar-btn') : null; }
+      if (t !== hoverEl) { if (hoverEl) hoverEl.classList.remove('hand-hover'); hoverEl = t; if (hoverEl) hoverEl.classList.add('hand-hover'); }
+    }
+
+    /* ==========================================
+       7. MEDIAPIPE HAND TRACKING
+       ========================================== */
+    const videoEl = $('webcam');
+    let hands = null, camUtil = null;
+
+    function setStatus(text, color) {
+      $('cam-status-text').textContent = text;
+      $('cam-status-dot').className = 'w-3.5 h-3.5 rounded-full ' + color;
+    }
+    function toScreen(nx, ny) {
+      const W = innerWidth, H = innerHeight, vw = videoEl.videoWidth || 1280, vh = videoEl.videoHeight || 720;
+      const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s, ox = (W - dw) / 2, oy = (H - dh) / 2;
+      let x = ox + (1 - nx) * dw, y = oy + ny * dh;          // mirrored like the video
+      x = W / 2 + (x - W / 2) * 1.2; y = H / 2 + (y - H / 2) * 1.2;  // small gain so edges are reachable
+      return { x: Math.max(0, Math.min(W, x)), y: Math.max(0, Math.min(H, y)) };
+    }
+    function drawHandPointer(x, y, pinching) {
+      hctx.save();
+      hctx.shadowBlur = 18; hctx.shadowColor = pinching ? '#22c55e' : '#fde047';
+      hctx.lineWidth = 5; hctx.strokeStyle = pinching ? '#22c55e' : '#fde047'; hctx.fillStyle = 'rgba(255,255,255,.4)';
+      hctx.beginPath(); hctx.arc(x, y, pinching ? 22 : 30, 0, Math.PI * 2); hctx.fill(); hctx.stroke();
+      hctx.shadowBlur = 0; hctx.font = '26px "Segoe UI Emoji","Apple Color Emoji",sans-serif';
+      hctx.textAlign = 'center'; hctx.textBaseline = 'middle';
+      hctx.fillText(pinching ? '🤏' : '☝️', x, y + 2);
+      hctx.restore();
+    }
+    function onResults(res) {
+      hctx.clearRect(0, 0, handCanvas.width, handCanvas.height);
+      if (res.multiHandLandmarks && res.multiHandLandmarks.length) {
+        const lm = res.multiHandLandmarks[0];
+        setStatus('Tangan dikesan ✋', 'bg-emerald-400');
+        const t = toScreen((lm[4].x + lm[8].x) / 2, (lm[4].y + lm[8].y) / 2);
+        if (!handSeen) { handX = t.x; handY = t.y; handSeen = true; }
+        handX += (t.x - handX) * 0.4; handY += (t.y - handY) * 0.4;
+
+        const asp = (videoEl.videoWidth || 1280) / (videoEl.videoHeight || 720);
+        const d = (a, b) => Math.hypot((a.x - b.x) * asp, a.y - b.y);
+        const ratio = d(lm[4], lm[8]) / (d(lm[0], lm[9]) || 0.2);   // pinch distance relative to hand size
+
+        if (!handPinching && ratio < 0.32) { handPinching = true; handPinchStart(handX, handY); }
+        else if (handPinching && ratio > 0.55) { handPinching = false; handPinchEnd(handX, handY); }
+        if (handPinching && drag && drag.source === 'hand') moveDrag(handX, handY);
+        updateHover(handX, handY);
+        drawHandPointer(handX, handY, handPinching);
+      } else {
+        if (cameraStarted) setStatus('Tunjukkan tangan ke kamera 👋', 'bg-amber-500');
+        if (handPinching) { handPinching = false; handPinchEnd(handX, handY); }
+        handSeen = false; updateHover(-10, -10);
+      }
+    }
+    async function startCamera() {
+      setStatus('Memuatkan kamera...', 'bg-amber-500');
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Tiada akses kamera');
+        if (typeof Hands === 'undefined' || typeof Camera === 'undefined') throw new Error('MediaPipe tidak dimuatkan');
+        if (!hands) {
+          hands = new Hands({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}` });
+          hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.55, minTrackingConfidence: 0.55 });
+          hands.onResults(onResults);
+        }
+        camUtil = new Camera(videoEl, { onFrame: async () => { await hands.send({ image: videoEl }); }, width: 1280, height: 720 });
+        await camUtil.start();
+        cameraStarted = true;
+        $('btn-enable-cam').classList.add('hidden'); $('cam-error-msg').classList.add('hidden');
+        setStatus('Tunjukkan tangan ke kamera 👋', 'bg-amber-500');
+      } catch (err) {
+        console.warn('Camera fallback to mouse/touch mode:', err);
+        cameraStarted = false;
+        setStatus('Mod Tetikus / Sentuh 🖱️', 'bg-sky-500');
+        $('btn-enable-cam').classList.remove('hidden'); $('cam-error-msg').classList.remove('hidden');
+      }
+    }
+    $('btn-enable-cam').addEventListener('click', startCamera);
+    window.addEventListener('load', startCamera);
+
+    /* ==========================================
+       8. NAVIGATION
+       ========================================== */
+    function switchState(state) {
+      cancelDrag();
+      if (state !== 'GAME') AudioEngine.stopMusic();
+      currentState = state;
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      $('page-' + state.toLowerCase()).classList.add('active');
+      $('game-stats').classList.toggle('hidden', state !== 'GAME');
+      if (state === 'PATIENTS') { stopTimers(); renderPatients(); }
+      if (state === 'FINAL') renderFinal();
+      if (state === 'REVIEW') renderReview();
+      $('page-' + state.toLowerCase()).scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+    function stopTimers() {
+      clearInterval(timerInterval); clearTimeout(pendingNext);
+      awaitingNext = false; locked = false;
+      $('timer-display').textContent = '06:00'; $('timer-display').classList.remove('timer-low');
+    }
+
+    function renderPatients() {
+      const grid = $('patients-grid'); grid.innerHTML = '';
+      const keys = Object.keys(GAME_DATA);
+      let done = 0;
+      keys.forEach((key, i) => {
+        const p = GAME_DATA[key], rec = progress[key]; if (rec) done++;
+        const card = document.createElement('div');
+        card.className = 'card patient-card ar-btn pop-in'; card.style.borderColor = p.theme; card.style.animationDelay = (i * 0.07) + 's';
+        card.innerHTML = `
+          <div class="rounded-2xl overflow-hidden mb-2 border-2 border-white shadow">${sceneSVG(key, 'c' + key)}</div>
+          <div class="flex items-center justify-center gap-2"><span class="text-2xl md:text-3xl">${p.avatar}</span><h3 class="text-xl md:text-2xl font-bold" style="color:${p.theme}">${p.name}</h3></div>
+          <span class="pill mt-1" style="background:${p.theme}">Kes ${i + 1}</span>
+          <div class="mt-1 text-xl">${rec ? '⭐'.repeat(rec.stars) + '☆'.repeat(3 - rec.stars) : '☆☆☆'}</div>
+          <p class="text-xs font-bold text-slate-500">${rec ? 'Skor terbaik: ' + rec.score : 'Belum dimain'}</p>`;
+        card.addEventListener('click', () => openProfile(key));
+        grid.appendChild(card);
+      });
+      $('overall-progress').textContent = `🩺 Pesakit dibantu: ${done} / ${keys.length}`;
+    }
+
+    function openProfile(key) {
+      currentPatientKey = key;
+      const p = GAME_DATA[key];
+      $('profile-scene').innerHTML = sceneSVG(key, 'pf');
+      $('profile-name').textContent = p.name; $('profile-name').style.color = p.theme;
+      $('profile-avatar').textContent = p.avatar;
+      $('profile-method-tag').textContent = 'Kes ' + (Object.keys(GAME_DATA).indexOf(key) + 1); $('profile-method-tag').style.background = p.theme;
+      $('profile-condition').textContent = p.condition;
+      $('profile-bubble').textContent = 'Bantu ' + p.name + ' menunaikan solat dengan betul. Fikir dahulu sebelum menjawab ya! 🤔';
+      switchState('PROFILE');
+    }
+
+    $('btn-start-game').addEventListener('click', () => { AudioEngine.init(); switchState('PATIENTS'); });
+    $('btn-back-patients').addEventListener('click', () => switchState('PATIENTS'));
+    $('btn-start-activity').addEventListener('click', startQuiz);
+    $('btn-return-menu').addEventListener('click', () => switchState('PATIENTS'));
+    $('btn-retry').addEventListener('click', startQuiz);
+    $('btn-home').addEventListener('click', () => switchState('PATIENTS'));
+    $('btn-review-back').addEventListener('click', () => switchState(reviewReturn));
+    // One click on a patient's name (or its row / the champion card) opens Ulang Kaji immediately
+    $('page-final').addEventListener('click', event => {
+      const target = event.target.closest('[data-review-key]');
+      if (target) openReview(target.dataset.reviewKey, 'FINAL');
+    });
+    $('btn-result-review').addEventListener('click', () => openReview(currentPatientKey, 'RESULT'));
+    $('btn-next').addEventListener('click', goNext);
+    $('btn-music').addEventListener('click', () => {
+      AudioEngine.musicEnabled = !AudioEngine.musicEnabled;
+      if (AudioEngine.musicEnabled) AudioEngine.startMusic();
+      else AudioEngine.stopMusic();
+      $('btn-music').textContent = AudioEngine.musicEnabled ? '🎵' : '🔇';
+      $('btn-music').setAttribute('aria-pressed', String(AudioEngine.musicEnabled));
+      $('btn-music').setAttribute('aria-label', AudioEngine.musicEnabled ? 'Matikan muzik latar' : 'Hidupkan muzik latar');
+      $('btn-music').title = AudioEngine.musicEnabled ? 'Matikan muzik latar' : 'Hidupkan muzik latar';
+    });
+    $('btn-speak').addEventListener('click', () => {
+      if (!('speechSynthesis' in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance($('question-text').textContent); u.lang = 'ms-MY'; u.rate = 0.9;
+      speechSynthesis.speak(u);
+    });
+
+    /* ==========================================
+       9. GAME LOGIC
+       ========================================== */
+    function startQuiz() {
+      currentQuestionIdx = 0; lives = 3; correctCount = 0;
+      currentAnswerAttempts = [];
+      timerSeconds = TIME_LIMIT; startTime = Date.now(); currentRunId = startTime; locked = false; awaitingNext = false;
+      latestRuns[currentPatientKey] = snapshotRun(); saveLatest();
+      const p = GAME_DATA[currentPatientKey];
+      $('game-scene').innerHTML = sceneSVG(currentPatientKey, 'gm');
+      $('patient-name').textContent = p.name;
+      updateHearts(); updateStats(); startTimer();
+      switchState('GAME'); AudioEngine.startMusic(); loadQuestion();
+    }
+
+    function updatePatientFace() {
+      const p = GAME_DATA[currentPatientKey], total = p.questions.length;
+      const moods = ['🤕', '😟', '🙂', '😄'], pct = correctCount / total;
+      $('patient-face').textContent = moods[Math.round(pct * 3)];
+      $('health-fill').style.width = (pct * 100) + '%';
+    }
+
+    function loadQuestion() {
+      const p = GAME_DATA[currentPatientKey], qd = p.questions[currentQuestionIdx], total = p.questions.length;
+      $('question-category').textContent = `${p.avatar} ${p.name} • Soalan ${currentQuestionIdx + 1}/${total}`;
+      $('question-category').style.background = p.theme;
+      $('question-text').textContent = qd.q;
+      const dots = $('progress-dots'); dots.innerHTML = '';
+      for (let i = 0; i < total; i++) { const d = document.createElement('div'); d.className = 'dot' + (i < currentQuestionIdx ? ' done' : i === currentQuestionIdx ? ' now' : ''); dots.appendChild(d); }
+
+      const grid = $('answers-grid'); grid.innerHTML = '';
+      shuffle(qd.options.map((t, i) => ({ t, ok: i === qd.correct }))).forEach((opt, idx) => {
+        const card = document.createElement('div');
+        card.className = 'answer-card ar-btn'; card.dataset.drag = '1'; card.dataset.correct = opt.ok ? '1' : '0';
+        card.style.setProperty('--c', LETTER_COLORS[idx % 4]); card.style.animationDelay = (idx * 0.07) + 's';
+        const letter = document.createElement('span'); letter.className = 'letter'; letter.textContent = String.fromCharCode(65 + idx);
+        const text = document.createElement('span'); text.className = 'atext'; text.textContent = opt.t;
+        card.append(letter, text); grid.appendChild(card);
+      });
+      resetDropzone(); updatePatientFace();
+    }
+
+    function resetDropzone() {
+      const dz = $('dropzone'); dz.classList.remove('dz-ok', 'dz-bad', 'dz-hot');
+      $('dz-idle').classList.remove('hidden'); $('dz-feedback').classList.add('hidden'); $('btn-next').classList.add('hidden');
+    }
+    function showFeedback(kind, icon, title, text, withNext) {
+      const dz = $('dropzone');
+      dz.classList.remove('dz-ok', 'dz-bad'); dz.classList.add(kind === 'ok' ? 'dz-ok' : 'dz-bad');
+      $('dz-idle').classList.add('hidden'); $('dz-feedback').classList.remove('hidden');
+      $('dz-icon').textContent = icon;
+      $('dz-title').textContent = title; $('dz-title').style.color = kind === 'ok' ? '#059669' : '#dc2626';
+      $('dz-text').textContent = text;
+      $('btn-next').classList.toggle('hidden', !withNext);
+    }
+
+    function submitAnswer(el) {
+      if (locked || currentState !== 'GAME' || !el.isConnected) return;
+      locked = true;
+      const correct = el.dataset.correct === '1';
+      const p = GAME_DATA[currentPatientKey], qd = p.questions[currentQuestionIdx];
+      const chosen = el.querySelector('.atext');
+      currentAnswerAttempts.push({
+        questionIndex: currentQuestionIdx,
+        answer: (chosen ? chosen.textContent : el.textContent).trim(),
+        correct,
+        at: Math.round((Date.now() - startTime) / 1000)
+      });
+      // save immediately: nothing is lost even if the student leaves, the timer ends or the page closes
+      latestRuns[currentPatientKey] = snapshotRun({ correctCount: correctCount + (correct ? 1 : 0), lives: lives - (correct ? 0 : 1) });
+      saveLatest();
+      const dzR = $('dropzone').getBoundingClientRect();
+
+      if (correct) {
+        AudioEngine.playCorrectSound();
+        burst(dzR.left + dzR.width / 2, dzR.top + dzR.height / 2);
+        correctCount++; updateStats(); updatePatientFace();
+        el.classList.add('correct');
+        document.querySelectorAll('#progress-dots .dot')[currentQuestionIdx].className = 'dot done';
+        const last = currentQuestionIdx === p.questions.length - 1;
+        showFeedback('ok', '🌟', CORRECT_TITLES[Math.floor(Math.random() * CORRECT_TITLES.length)], qd.explain, true);
+        $('btn-next').textContent = last ? 'Selesai 🏁' : 'Soalan Seterusnya ➡️';
+        awaitingNext = true;
+        pendingNext = setTimeout(goNext, 9000);
+      } else {
+        AudioEngine.playWrongSound();
+        lives--; updateHearts();
+        el.classList.add('disabled');
+        const dz = $('dropzone'); dz.classList.remove('shake'); void dz.offsetWidth; dz.classList.add('shake');
+        document.body.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(.7) sepia(1) hue-rotate(-50deg) saturate(3)' }, { filter: 'brightness(1)' }], { duration: 450 });
+        showFeedback('bad', '😅', 'Belum tepat!', WRONG_TEXTS[Math.floor(Math.random() * WRONG_TEXTS.length)], false);
+        if (lives <= 0) { pendingNext = setTimeout(() => endGame(false), 500); }
+        else { awaitingNext = true; pendingNext = setTimeout(goNext, 500); }
+      }
+    }
+
+    function goNext() {
+      if (!awaitingNext) return;
+      awaitingNext = false; clearTimeout(pendingNext);
+      currentQuestionIdx++;
+      if (currentQuestionIdx >= GAME_DATA[currentPatientKey].questions.length) endGame(true);
+      else { locked = false; loadQuestion(); }
+    }
+
+    function updateHearts() {
+      const c = $('hearts-container'); c.innerHTML = '';
+      for (let i = 0; i < 3; i++) c.innerHTML += `<span style="${i < lives ? '' : 'filter:grayscale(1);opacity:.35'}">❤️</span>`;
+    }
+    function updateStats() { $('score-display').textContent = correctCount + '/' + GAME_DATA[currentPatientKey].questions.length; }
+
+    function startTimer() {
+      clearInterval(timerInterval);
+      $('timer-display').textContent = '06:00'; $('timer-display').classList.remove('timer-low');
+      timerInterval = setInterval(() => {
+        timerSeconds = Math.max(0, TIME_LIMIT - Math.floor((Date.now() - startTime) / 1000));
+        const m = Math.floor(timerSeconds / 60), s = timerSeconds % 60;
+        $('timer-display').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        $('timer-display').classList.toggle('timer-low', timerSeconds <= 30);
+        if (timerSeconds <= 0) { clearInterval(timerInterval); endGame(false, true); }
+      }, 1000);
+    }
+
+    /* ---------- Scoring: correct answers (max 800) + lives (max 100) + speed (max 100) ---------- */
+    function fmtTime(sec) { const m = Math.floor(sec / 60), r = sec % 60; return m > 0 ? `${m}m ${String(r).padStart(2, '0')}s` : `${r}s`; }
+    function calcScore(correct, total, livesLeft, elapsed) {
+      const correctPts = correct > 0 && total > 0
+        ? Math.round(500 + (300 * correct / total))
+        : 0;
+      const lifePts = Math.round(100 * livesLeft / 3);
+      const timePts = Math.round(100 * Math.max(0, TIME_LIMIT - elapsed) / TIME_LIMIT);
+      return { correctPts, lifePts, timePts, total: correctPts + lifePts + timePts };
+    }
+    function starsFor(total) { return total >= 850 ? 3 : total >= 550 ? 2 : 1; }
+
+    function endGame(isWin, timeUp) {
+      clearInterval(timerInterval); clearTimeout(pendingNext); awaitingNext = false; locked = false;
+      const key = currentPatientKey, p = GAME_DATA[key];
+      const elapsed = Math.min(TIME_LIMIT, Math.round((Date.now() - startTime) / 1000));
+      const totalQuestions = p.questions.length;
+      const sc = calcScore(correctCount, totalQuestions, lives, elapsed);
+      const stars = isWin ? starsFor(sc.total) : 0;
+      $('result-stars').innerHTML = [0, 1, 2].map(i => `<span class="star-pop" style="animation-delay:${i * .2 + .2}s">${i < stars ? '⭐' : '☆'}</span>`).join('');
+      $('result-extra').textContent = '';
+      $('result-breakdown').classList.remove('hidden');
+      $('result-scene').classList.toggle('hidden', !isWin);
+      $('btn-result-board').classList.remove('hidden');
+      $('rb-correct').textContent = correctCount + ' / ' + totalQuestions;
+      $('rb-correct-pts').textContent = '+' + sc.correctPts;
+      $('rb-lives').textContent = lives + ' / 3'; $('rb-lives-pts').textContent = '+' + sc.lifePts;
+      $('rb-time').textContent = fmtTime(elapsed); $('rb-time-pts').textContent = '+' + sc.timePts;
+      $('rb-total').textContent = sc.total + ' mata';
+
+      const prev = progress[key];
+      // a failed attempt can never replace a completed record
+      const downgrade = !!(prev && prev.completed && !isWin);
+      const better = !downgrade && (!prev || sc.total > prev.score || (sc.total === prev.score && elapsed < prev.time));
+      if (better) {
+        progress[key] = {
+          score: sc.total,
+          stars: isWin ? stars : (prev ? prev.stars : 0),
+          time: elapsed,
+          lives,
+          correctCount,
+          totalQuestions,
+          completed: isWin,
+          answers: currentAnswerAttempts.slice(),
+          runId: currentRunId,
+          finishedAt: Date.now()
+        };
+        saveProgress();
+      } else if (isWin && prev && !prev.completed) {
+        progress[key].completed = true;
+        saveProgress();
+      }
+
+      latestRuns[key] = snapshotRun({ finished: true, completed: isWin, score: sc.total, correctCount, lives, time: elapsed });
+      saveLatest();
+
+      if (isWin) {
+        AudioEngine.playWinSound();
+        $('result-scene').innerHTML = sceneSVG(key, 'rs', true);
+        $('result-icon').textContent = '🏆';
+        $('result-faces').textContent = '🤕 ➡️ 😄';
+        $('result-title').textContent = 'TAHNIAH!'; $('result-title').style.color = '#10b981';
+        $('result-desc').textContent = `Syabas Doktor! ${p.name} sudah tahu cara menunaikan solat dengan sempurna! Lihat demonstrasi di atas.`;
+        const allDone = Object.keys(GAME_DATA).every(k => progress[k] && progress[k].completed === true);
+        if (allDone) $('result-extra').textContent = '🎓 Semua pesakit sudah dibantu! Jom lihat siapa juara!';
+        else if (prev && better) $('result-extra').textContent = `🎉 Rekod baharu untuk ${p.name}!`;
+        else if (prev) $('result-extra').textContent = `Skor terbaik anda untuk ${p.name}: ${prev.score}`;
+        $('btn-result-board').textContent = allDone ? '🏆 Lihat Juara!' : '🏅 Lihat Papan Skor';
+        setTimeout(() => { burst(innerWidth * .3, innerHeight * .4, 90); burst(innerWidth * .7, innerHeight * .4, 90); }, 250);
+      } else {
+        AudioEngine.playWrongSound();
+        $('result-icon').textContent = '🥺';
+        $('result-faces').textContent = '🤕';
+        $('result-title').textContent = timeUp ? 'MASA TAMAT!' : 'CUBA LAGI!'; $('result-title').style.color = '#ef4444';
+        $('result-desc').textContent = (timeUp ? 'Masa telah tamat.' : 'Nyawa anda telah habis.') + ` Jangan risau, ${p.name} masih perlukan bantuan anda!`;
+        $('btn-result-board').textContent = '🏅 Lihat Papan Skor';
+        if (better) $('result-extra').textContent = `🎉 Skor percubaan disimpan: ${sc.total} mata!`;
+        else if (prev) $('result-extra').textContent = `Skor terbaik untuk ${p.name}: ${prev.score} mata`;
+      }
+      switchState('RESULT');
+    }
+
+    /* ---------- Scoreboard / champion ---------- */
+    function renderFinal() {
+      const keys = Object.keys(GAME_DATA);
+      const done = keys.filter(k => progress[k]).map(k => Object.assign({ k, completed: progress[k].completed !== false }, progress[k]))
+        .sort((a, b) => b.score - a.score || a.time - b.time);
+      const pending = keys.filter(k => !progress[k]);
+      const allDone = keys.every(k => progress[k] && progress[k].completed === true);
+      $('final-crown').textContent = allDone ? '🏆' : '🏅';
+      $('final-title').textContent = allDone ? 'JUARA DOKTOR SOLAT!' : 'PAPAN SKOR';
+      const champ = $('final-champ'), list = $('final-list');
+      if (!done.length) {
+        champ.innerHTML = '<p class="text-slate-600 font-semibold">Belum ada skor lagi. Bantu sekurang-kurangnya seorang pesakit dahulu! 🩺</p>';
+        list.innerHTML = ''; $('final-note').textContent = ''; return;
+      }
+      const top = done[0], tp = GAME_DATA[top.k];
+      champ.innerHTML = `
+        <div class="rounded-3xl p-4 border-4 border-amber-300 bg-gradient-to-b from-yellow-100 to-amber-100 pop-in">
+          <p class="text-sm font-bold text-amber-700">${allDone ? 'PESAKIT DENGAN SKOR TERTINGGI' : 'SKOR TERTINGGI SETAKAT INI'}</p>
+          <div class="flex items-center justify-center gap-3 mt-1"><span class="crown text-4xl">👑</span><span class="mascot text-6xl">${tp.avatar}</span></div>
+          <div class="mt-1"><button type="button" class="rank-name ar-btn" style="background:${tp.theme};font-size:1.5rem;padding:.25rem 1.2rem" data-review-key="${top.k}" aria-label="Buka Ulang Kaji ${tp.name}">${tp.name} <span aria-hidden="true">›</span></button></div>
+          <p class="text-2xl font-bold text-indigo-600 mt-1">⭐ ${top.score} mata</p>
+          <p class="text-xs text-slate-600 font-semibold">✅ ${top.correctCount || 0}/${top.totalQuestions || 0} betul • ❤️ ${top.lives}/3 • ⏱️ ${fmtTime(top.time)}</p>
+        </div>`;
+      const medals = ['🥇', '🥈', '🥉'];
+      list.innerHTML = done.map((r, i) => {
+        const p = GAME_DATA[r.k];
+        return `<div class="rank-row clickable ar-btn ${i === 0 ? 'top' : ''}" data-review-key="${r.k}">
+          <span class="text-2xl w-8 text-center">${medals[i] || (i + 1)}</span>
+          <span class="text-3xl">${p.avatar}</span>
+          <div class="flex-1 min-w-0">
+            <div class="flex justify-between items-center gap-2">
+              <button type="button" class="rank-name" style="background:${p.theme}" data-review-key="${r.k}" aria-label="Buka Ulang Kaji ${p.name}">${p.name} <span aria-hidden="true">›</span></button>
+              <span class="font-bold text-sm text-indigo-600">${r.score}</span>
+            </div>
+            <div class="rank-bar mt-1"><div style="width:${Math.min(100, r.score / 10)}%;background:${p.theme}"></div></div>
+            <p class="text-[11px] text-slate-500 font-semibold">✅ ${r.correctCount || 0}/${r.totalQuestions || 0} betul • ❤️ ${r.lives}/3 • ⏱️ ${fmtTime(r.time)} • ${r.completed ? 'Selesai' : 'Percubaan'}</p>
+          </div></div>`;
+      }).join('') + pending.map(k => {
+        const p = GAME_DATA[k];
+        return `<div class="rank-row pending"><span class="text-2xl w-8 text-center">–</span><span class="text-3xl">${p.avatar}</span><span class="font-bold text-sm">${p.name}</span><span class="ml-auto text-xs font-semibold text-slate-500">Belum dimain</span></div>`;
+      }).join('');
+      $('final-note').textContent = '👆 Sentuh nama pesakit untuk melihat Ulang Kaji. Skor = jawapan betul (maks 800) + nyawa tinggal (maks 100) + kepantasan masa (maks 100)';
+      if (allDone) setTimeout(() => { burst(innerWidth * .5, innerHeight * .3, 150); }, 300);
+    }
+
+    /* ---------- Ulang Kaji ---------- */
+    let reviewReturn = 'FINAL', reviewRunPick = 'latest';
+
+    function openReview(key, from) {
+      if (!GAME_DATA[key]) return;
+      currentPatientKey = key;
+      reviewReturn = from || 'FINAL';
+      reviewRunPick = 'latest';
+      switchState('REVIEW');
+    }
+
+    // Every run that has real recorded answers: the latest attempt (saved after each answer) and the best-scoring one.
+    function getReviewRuns(key) {
+      const rec = progress[key], latest = latestRuns[key], runs = [];
+      const latestUsable = latest && Array.isArray(latest.answers) && (latest.answers.length > 0 || latest.finished);
+      if (latestUsable) {
+        const isBest = !!(rec && rec.runId && rec.runId === latest.runId);
+        runs.push({
+          id: 'latest', run: latest, recorded: true,
+          label: latest.finished === false ? '🕐 Percubaan terakhir (belum tamat)' : isBest ? '🕐 Percubaan terakhir • ⭐ Skor terbaik' : '🕐 Percubaan terakhir'
+        });
+        if (isBest) return runs;
+      }
+      if (rec) runs.push({ id: 'best', run: rec, recorded: Array.isArray(rec.answers) && rec.answers.length > 0, label: '⭐ Skor terbaik' });
+      return runs;
+    }
+
+    function mk(tag, cls, text) {
+      const e = document.createElement(tag);
+      if (cls) e.className = cls;
+      if (text !== undefined) e.textContent = text;
+      return e;
+    }
+
+    function renderReview() {
+      const key = currentPatientKey, p = GAME_DATA[key];
+      const list = $('review-questions'), tabs = $('review-tabs'), notice = $('review-notice');
+      list.innerHTML = ''; tabs.innerHTML = ''; tabs.classList.add('hidden'); notice.classList.add('hidden');
+      $('btn-review-back').textContent = reviewReturn === 'RESULT' ? '⬅️ Kembali ke Keputusan' : '⬅️ Kembali ke Papan Skor';
+      const runs = p ? getReviewRuns(key) : [];
+      if (!p || !runs.length) {
+        $('review-title').textContent = 'ULANG KAJI TIDAK TERSEDIA'; $('review-title').style.color = '';
+        $('review-summary').textContent = 'Tiada rekod permainan untuk pesakit ini.';
+        return;
+      }
+      const pick = runs.find(r => r.id === reviewRunPick) || runs[0];
+      const run = pick.run, total = p.questions.length;
+
+      $('review-title').textContent = 'ULANG KAJI: ' + p.name.toUpperCase();
+      $('review-title').style.color = p.theme;
+      $('review-patient-avatar').textContent = p.avatar;
+      const state = run.finished === false ? 'Belum tamat' : run.completed ? 'Selesai' : 'Percubaan';
+      $('review-summary').textContent = `${run.correctCount || 0}/${total} jawapan betul • ${run.score != null ? run.score + ' mata • ' : ''}${state}`;
+
+      if (runs.length > 1) {
+        tabs.classList.remove('hidden');
+        runs.forEach(r => {
+          const b = mk('button', 'chip ar-btn' + (r.id === pick.id ? ' chip-on' : ''), r.label);
+          b.type = 'button';
+          b.addEventListener('click', () => { reviewRunPick = r.id; renderReview(); });
+          tabs.appendChild(b);
+        });
+      }
+      if (!pick.recorded) {
+        notice.textContent = 'ℹ️ Permainan ini disimpan sebelum jawapan pelajar direkodkan, jadi pilihan pelajar tidak dapat dipaparkan. Main semula pesakit ini untuk merekod jawapan sebenar.';
+        notice.classList.remove('hidden');
+      }
+
+      p.questions.forEach((q, index) => {
+        const tries = pick.recorded ? (run.answers || []).filter(a => a.questionIndex === index) : [];
+        let kind, label;
+        if (!pick.recorded) { kind = 'none'; label = 'Jawapan tidak direkodkan'; }
+        else if (!tries.length) { kind = 'none'; label = run.finished === false ? 'Belum sampai soalan ini' : 'Tidak sempat dijawab'; }
+        else if (tries[tries.length - 1].correct) { kind = tries.length === 1 ? 'ok' : 'mid'; label = tries.length === 1 ? 'Betul kali pertama' : `Betul selepas ${tries.length} percubaan`; }
+        else { kind = 'bad'; label = 'Belum betul'; }
+
+        const card = mk('div', 'rv-card ' + (kind === 'ok' || kind === 'mid' ? 'ok' : kind));
+        const head = mk('div', 'rv-head');
+        const body = mk('div', 'min-w-0');
+        body.append(mk('p', 'rv-q', q.q), mk('span', 'rv-status ' + kind, label));
+        head.append(mk('div', 'rv-num', String(index + 1)), body);
+
+        const cols = mk('div', 'rv-cols');
+        const student = mk('div', 'rv-box student');
+        student.append(mk('h4', '', 'Jawapan pelajar'));
+        if (!pick.recorded) student.append(mk('p', 'rv-muted', 'Tidak direkodkan untuk permainan ini.'));
+        else if (!tries.length) student.append(mk('p', 'rv-muted', run.finished === false ? 'Belum sampai ke soalan ini.' : 'Permainan tamat sebelum soalan ini dijawab.'));
+        else tries.forEach(a => student.append(mk('p', 'rv-try ' + (a.correct ? 'ok' : 'bad'), (a.correct ? '✅ ' : '❌ ') + a.answer)));
+
+        const right = mk('div', 'rv-box right');
+        right.append(mk('h4', '', 'Jawapan betul & penerangan'), mk('p', 'font-bold text-emerald-700', q.options[q.correct]), mk('p', 'mt-1 text-xs text-slate-600', q.explain));
+        cols.append(student, right);
+        card.append(head, cols);
+        list.appendChild(card);
+      });
+    }
+
+    $('btn-board').addEventListener('click', () => switchState('FINAL'));
+    $('btn-result-board').addEventListener('click', () => switchState('FINAL'));
+    $('btn-final-back').addEventListener('click', () => switchState('PATIENTS'));
+    let resetArmed = false, resetTimer = null;
+    $('btn-final-reset').addEventListener('click', () => {
+      const b = $('btn-final-reset');
+      if (!resetArmed) {
+        resetArmed = true; b.textContent = '⚠️ Tekan lagi untuk padam';
+        resetTimer = setTimeout(() => { resetArmed = false; b.textContent = '🗑️ Padam Skor'; }, 3000);
+        return;
+      }
+      clearTimeout(resetTimer); resetArmed = false; b.textContent = '🗑️ Padam Skor';
+      progress = {}; latestRuns = {}; saveProgress(); saveLatest(); renderFinal();
+    });
+
+    // Initial UI
+    updateHearts();
+  </script>
+</body>
+</html>
